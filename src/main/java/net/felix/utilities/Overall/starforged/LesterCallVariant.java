@@ -35,7 +35,7 @@ record LesterCallVariant(String id, String sound, String[] lines, float[] lineSt
 
 	/**
 	 * One second of the real Sternengeschmiedet animation, then Lester calls and laughs at the player.
-	 * Timings are placeholders until sounds/lester_call_bait.ogg is recorded; adjust them to the recording.
+	 * Timings measured from sounds/lester_call_bait.ogg (16.04 s).
 	 */
 	static final LesterCallVariant BAIT = new LesterCallVariant("bait", "lester_call_bait",
 			new String[] {
@@ -44,11 +44,11 @@ record LesterCallVariant(String id, String sound, String[] lines, float[] lineSt
 					"You really thought you got Sternengeschmiedet, huh?",
 					"Nope. Still no star. I removed it, remember?",
 					"Keep crafting, buddy. Lester out." },
-			new float[] { 100f, 2000f, 4300f, 7500f, 11000f },
-			new float[] { 1800f, 4000f, 7100f, 10600f, 13200f },
-			new float[][] { { 100f, 1800f }, { 2000f, 4000f }, { 4300f, 7100f }, { 7500f, 10600f },
-					{ 11000f, 13200f } },
-			13700f, 1000f);
+			new float[] { 93f, 1357f, 4584f, 8154f, 12756f },
+			new float[] { 1236f, 4153f, 7701f, 12237f, 15673f },
+			new float[][] { { 93f, 1236f }, { 1357f, 4153f }, { 4584f, 7701f }, { 8154f, 8644f }, { 9003f, 10399f },
+					{ 10743f, 12237f }, { 12756f, 14140f }, { 14494f, 15086f }, { 15230f, 15673f } },
+			16100f, 1000f);
 
 	static final List<LesterCallVariant> ALL = List.of(CLASSIC, BAIT);
 

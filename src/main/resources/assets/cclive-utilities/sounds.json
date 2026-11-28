@@ -3,5 +3,10 @@
     "sounds": [
       { "name": "cclive-utilities:lester_call", "stream": true }
     ]
+  },
+  "lester_call_bait": {
+    "sounds": [
+      { "name": "cclive-utilities:lester_call_bait", "stream": true }
+    ]
   }
 }

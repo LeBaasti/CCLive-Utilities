@@ -19,7 +19,8 @@ import net.minecraft.util.Util;
 /**
  * Screen part of the Lester call: a smartphone slides up in the bottom right corner, rings and vibrates,
  * the call is accepted and Lester talks (subtitles at the bottom), then the call ends and the phone slides away.
- * Everything is drawn from plain fills, no textures or game assets.
+ * Everything is drawn from plain fills, no textures or game assets. Drawn on the HUD, or over the open screen
+ * (inventory) if there is one.
  */
 final class LesterCallOverlay {
 
@@ -118,7 +119,20 @@ final class LesterCallOverlay {
 		return index;
 	}
 
-	static void render(GuiGraphicsExtractor g, DeltaTracker tickCounter) {
+	/** HUD pass; skipped while a screen is open, the screen pass draws on top of it then. */
+	static void renderHud(GuiGraphicsExtractor g, DeltaTracker tickCounter) {
+		Minecraft client = Minecraft.getInstance();
+		if (client != null && client.gui.screen() == null) {
+			render(g);
+		}
+	}
+
+	/** Screen pass, so the call also shows over inventories (e.g. while crafting). */
+	static void renderOverScreen(GuiGraphicsExtractor g) {
+		render(g);
+	}
+
+	private static void render(GuiGraphicsExtractor g) {
 		if (startedAtMs < 0L) {
 			return;
 		}

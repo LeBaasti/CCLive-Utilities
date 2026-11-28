@@ -167,6 +167,15 @@ public final class StarforgedAnimationUtility {
 	}
 
 	/**
+	 * True while the chat is hidden: during the Sternengeschmiedet animation and the Lester call (plus the
+	 * lead-in of a bait), so it shows again only when the animation is over. Escape cancels both and brings it back
+	 * at once. Read by {@code AnimationChatHideMixin} while the chat renders.
+	 */
+	public static boolean isChatHidden() {
+		return StarforgedOverlay.isRunning() || LesterCallUtility.isChatHidden();
+	}
+
+	/**
 	 * Feeds a batch craft message and the starforged state message through the normal detection, as if the
 	 * server had sent them (for testing the item lookup after a shift-click).
 	 */

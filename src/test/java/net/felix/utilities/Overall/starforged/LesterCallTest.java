@@ -39,38 +39,41 @@ class LesterCallTest {
 	}
 
 	@Test
-	void timelineIsConsistent() {
+	void ringsBeforeAccept() {
 		assertTrue(LesterCallOverlay.isRinging(500f));
 		assertFalse(LesterCallOverlay.isRinging(1500f));
 		assertFalse(LesterCallOverlay.isRinging(LesterCallOverlay.ACCEPT));
-		assertEquals(-1, LesterCallOverlay.lineAt(LesterCallOverlay.ACCEPT));
-		assertEquals(0, LesterCallOverlay.lineAt(LesterCallOverlay.ACCEPT + LesterCallOverlay.LINE_STARTS[0]));
-		assertEquals(LesterCallOverlay.LINES.length - 1, LesterCallOverlay.lineAt(LesterCallOverlay.CALL_END - 1f));
-		assertEquals(-1, LesterCallOverlay.lineAt(LesterCallOverlay.CALL_END));
-		assertEquals(LesterCallOverlay.LINES.length, LesterCallOverlay.LINE_STARTS.length);
-		for (int i = 1; i < LesterCallOverlay.LINE_STARTS.length; i++) {
-			assertTrue(LesterCallOverlay.LINE_STARTS[i] > LesterCallOverlay.LINE_STARTS[i - 1]);
-		}
-		assertTrue(LesterCallOverlay.ACCEPT + LesterCallOverlay.LINE_STARTS[LesterCallOverlay.LINE_STARTS.length - 1]
-				< LesterCallOverlay.CALL_END);
 	}
 
 	@Test
-	void speechMatchesSubtitles() {
-		assertEquals(LesterCallOverlay.LINES.length, LesterCallOverlay.LINE_ENDS.length);
-		for (int i = 0; i < LesterCallOverlay.LINE_ENDS.length; i++) {
-			assertTrue(LesterCallOverlay.LINE_ENDS[i] > LesterCallOverlay.LINE_STARTS[i]);
-			if (i + 1 < LesterCallOverlay.LINE_STARTS.length) {
-				assertTrue(LesterCallOverlay.LINE_ENDS[i] <= LesterCallOverlay.LINE_STARTS[i + 1]);
+	void everyVariantIsConsistent() {
+		assertTrue(LesterCallVariant.ALL.size() >= 2);
+		for (LesterCallVariant v : LesterCallVariant.ALL) {
+			String id = v.id();
+			assertEquals(v, LesterCallVariant.byId(id));
+			assertEquals(v.lines().length, v.lineStarts().length, id);
+			assertEquals(v.lines().length, v.lineEnds().length, id);
+			for (int i = 0; i < v.lineStarts().length; i++) {
+				assertTrue(v.lineEnds()[i] > v.lineStarts()[i], id);
+				if (i + 1 < v.lineStarts().length) {
+					assertTrue(v.lineEnds()[i] <= v.lineStarts()[i + 1], id);
+				}
 			}
+			float previousEnd = 0f;
+			for (float[] part : v.speech()) {
+				assertTrue(part[0] >= previousEnd && part[1] > part[0], id);
+				previousEnd = part[1];
+			}
+			assertTrue(previousEnd < v.callMs(), id);
+			assertEquals(-1, v.lineAt(-1f), id);
+			assertEquals(0, v.lineAt(v.lineStarts()[0]), id);
+			assertEquals(v.lines().length - 1, v.lineAt(v.callMs() - 1f), id);
+			assertEquals(-1, v.lineAt(v.callMs()), id);
+			assertTrue(v.isTalking(v.speech()[0][0]), id);
 		}
-		float previousEnd = 0f;
-		for (float[] part : LesterCallOverlay.SPEECH) {
-			assertTrue(part[0] >= previousEnd && part[1] > part[0]);
-			previousEnd = part[1];
-		}
-		assertTrue(LesterCallOverlay.ACCEPT + previousEnd < LesterCallOverlay.CALL_END);
-		assertTrue(LesterCallOverlay.isTalking(LesterCallOverlay.ACCEPT + 500f));
-		assertFalse(LesterCallOverlay.isTalking(LesterCallOverlay.ACCEPT + 1400f));
+		assertNull(LesterCallVariant.byId("unknown"));
+		assertEquals(0f, LesterCallVariant.CLASSIC.baitMs());
+		assertEquals(1000f, LesterCallVariant.BAIT.baitMs());
+		assertFalse(LesterCallVariant.CLASSIC.isTalking(1400f));
 	}
 }

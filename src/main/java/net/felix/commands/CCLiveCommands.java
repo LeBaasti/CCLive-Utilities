@@ -172,12 +172,22 @@ public class CCLiveCommands {
 
             // Lester phone call test; "status" shows the craft counter
             .then(literal("lester_call_test")
-                .executes(CCLiveCommands::testLesterCall)
+                .executes(context -> testLesterCall(context, null, 0L))
                 .then(literal("status")
                     .executes(CCLiveCommands::lesterCallStatus))
                 // Starts after 5 s, time to open an inventory
                 .then(literal("delay")
-                    .executes(CCLiveCommands::testLesterCallDelayed)))
+                    .executes(context -> testLesterCall(context, null, 5000L)))
+                // A specific variant, optionally delayed
+                .then(argument("variant", StringArgumentType.word())
+                    .suggests((context, builder) -> {
+                        net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds().forEach(builder::suggest);
+                        return builder.buildFuture();
+                    })
+                    .executes(context -> testLesterCall(context, StringArgumentType.getString(context, "variant"), 0L))
+                    .then(literal("delay")
+                        .executes(context -> testLesterCall(context,
+                            StringArgumentType.getString(context, "variant"), 5000L)))))
             
             .then(literal("mod")
                 .requires(source -> StaffClientAccess.isStaffCommandVisible())
@@ -372,15 +382,16 @@ public class CCLiveCommands {
         return 1;
     }
 
-    private static int testLesterCall(CommandContext<FabricClientCommandSource> context) {
-        net.felix.utilities.Overall.starforged.LesterCallUtility.playTest();
-        context.getSource().sendFeedback(Component.literal("§bLester-Anruf abgespielt"));
-        return 1;
-    }
-
-    private static int testLesterCallDelayed(CommandContext<FabricClientCommandSource> context) {
-        net.felix.utilities.Overall.starforged.LesterCallUtility.playTestDelayed(5000L);
-        context.getSource().sendFeedback(Component.literal("§bLester ruft in 5 Sekunden an, öffne jetzt ein Inventar"));
+    private static int testLesterCall(CommandContext<FabricClientCommandSource> context, String variant, long delayMs) {
+        if (!net.felix.utilities.Overall.starforged.LesterCallUtility.playTest(variant, delayMs)) {
+            context.getSource().sendError(Component.literal("Unbekannte Variante: " + variant + " (verfügbar: "
+                + String.join(", ", net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds()) + ")"));
+            return 0;
+        }
+        String name = variant == null ? "zufällige Variante" : "Variante " + variant;
+        context.getSource().sendFeedback(Component.literal(delayMs > 0L
+            ? "§bLester ruft in " + delayMs / 1000L + " Sekunden an (" + name + "), öffne jetzt ein Inventar"
+            : "§bLester-Anruf abgespielt (" + name + ")"));
         return 1;
     }
 
@@ -735,7 +746,7 @@ public class CCLiveCommands {
         context.getSource().sendFeedback(Component.literal("§7/cclive fragment_animation_test [anhänger] §f- Talismanfragment-Animation testen"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test §f- Sternengeschmiedet-Animation testen (zeigt das Item in der Hand)"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test chat §f- Simuliert 10x-Craft + Sternengeschmiedet im Chat"));
-        context.getSource().sendFeedback(Component.literal("§7/cclive lester_call_test §f- Lester-Anruf testen (§7status§f zeigt den Zähler, §7delay§f startet nach 5 s)"));
+        context.getSource().sendFeedback(Component.literal("§7/cclive lester_call_test §f- Lester-Anruf testen [§7classic§f|§7bait§f] [§7delay§f] (§7status§f zeigt den Zähler)"));
         context.getSource().sendFeedback(Component.literal(""));
         
         // Debug Commands nur anzeigen wenn Debug aktiviert ist

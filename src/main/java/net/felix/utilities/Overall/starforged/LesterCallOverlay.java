@@ -28,24 +28,8 @@ final class LesterCallOverlay {
 	static final float SLIDE_IN = 500f;
 	static final float[][] RING_BURSTS = { { 300f, 1300f }, { 1800f, 2800f } };
 	static final float ACCEPT = 3200f;
-	/** Start of each subtitle line, relative to {@link #ACCEPT}; matches sounds/lester_call.ogg. */
-	static final float[] LINE_STARTS = { 110f, 1620f, 6670f, 10750f, 14300f };
-	/** End of the last spoken part of each line, relative to {@link #ACCEPT}. */
-	static final float[] LINE_ENDS = { 1144f, 6324f, 10339f, 13650f, 16706f };
-	/** Spoken parts of the recording (start, end), relative to {@link #ACCEPT}; drive the voice wave. */
-	static final float[][] SPEECH = { { 110f, 1144f }, { 1618f, 4373f }, { 4820f, 6324f }, { 6667f, 10339f },
-			{ 10750f, 12028f }, { 12376f, 13650f }, { 14296f, 15311f }, { 15600f, 16706f } };
-	static final String[] LINES = {
-			"Hey, it's Lester.",
-			"A thousand crafts and not a single star? That's not bad luck, buddy.",
-			"I hacked into the smithing system for a sec and removed your stars.",
-			"Wasn't a problem at all. I'm just good at this stuff.",
-			"Don't call me. I'll call you." };
-	/** The recording is 17.06 s long. */
-	static final float CALL_END = ACCEPT + 17100f;
-	private static final float ENDED_HOLD = 1200f;
-	private static final float SLIDE_OUT = 600f;
-	static final float TOTAL_MS = CALL_END + ENDED_HOLD + SLIDE_OUT;
+	static final float ENDED_HOLD = 1200f;
+	static final float SLIDE_OUT = 600f;
 
 	private static final int PHONE_W = 92;
 	private static final int PHONE_H = 170;
@@ -62,12 +46,23 @@ final class LesterCallOverlay {
 	private static final int COLOR_SHIRT = 0x5B6B3C;
 
 	private static long startedAtMs = -1L;
+	private static LesterCallVariant variant = LesterCallVariant.CLASSIC;
 
 	private LesterCallOverlay() {
 	}
 
-	static void start() {
+	static void start(LesterCallVariant newVariant) {
+		variant = newVariant == null ? LesterCallVariant.CLASSIC : newVariant;
 		startedAtMs = Util.getMillis();
+	}
+
+	static LesterCallVariant variant() {
+		return variant;
+	}
+
+	/** Length of the whole phone animation for a variant. */
+	static float totalMs(LesterCallVariant v) {
+		return v.callEnd() + ENDED_HOLD + SLIDE_OUT;
 	}
 
 	static void stop() {
@@ -76,7 +71,7 @@ final class LesterCallOverlay {
 
 	/** Time based, so it also ends when the HUD is hidden and render() is not called. */
 	static boolean isRunning() {
-		return startedAtMs >= 0L && Util.getMillis() - startedAtMs <= TOTAL_MS;
+		return startedAtMs >= 0L && Util.getMillis() - startedAtMs <= totalMs(variant);
 	}
 
 	/** Elapsed ms of the running call, or -1. */
@@ -93,30 +88,9 @@ final class LesterCallOverlay {
 		return false;
 	}
 
-	/** True while a spoken part of the recording plays at time t. */
-	static boolean isTalking(float t) {
-		float inCall = t - ACCEPT;
-		for (float[] part : SPEECH) {
-			if (inCall >= part[0] && inCall < part[1]) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** Index of the subtitle line shown at time t, or -1. */
+	/** Index of the subtitle line of the current variant shown at time t, or -1. */
 	static int lineAt(float t) {
-		if (t < ACCEPT || t >= CALL_END) {
-			return -1;
-		}
-		float inCall = t - ACCEPT;
-		int index = -1;
-		for (int i = 0; i < LINE_STARTS.length; i++) {
-			if (inCall >= LINE_STARTS[i]) {
-				index = i;
-			}
-		}
-		return index;
+		return variant.lineAt(t - ACCEPT);
 	}
 
 	/** HUD pass; skipped while a screen is open, the screen pass draws on top of it then. */
@@ -137,7 +111,8 @@ final class LesterCallOverlay {
 			return;
 		}
 		float t = Util.getMillis() - startedAtMs;
-		if (t > TOTAL_MS) {
+		float totalMs = totalMs(variant);
+		if (t > totalMs) {
 			startedAtMs = -1L;
 			return;
 		}
@@ -150,7 +125,7 @@ final class LesterCallOverlay {
 		int height = g.guiHeight();
 
 		float slideIn = easeOutBack(progress(t, 0f, SLIDE_IN));
-		float slideOut = easeInCubic(progress(t, TOTAL_MS - SLIDE_OUT, SLIDE_OUT));
+		float slideOut = easeInCubic(progress(t, totalMs - SLIDE_OUT, SLIDE_OUT));
 		float offsetY = (1f - slideIn) * (PHONE_H + MARGIN * 2) + slideOut * (PHONE_H + MARGIN * 2);
 		int shakeX = isRinging(t) ? ((int) (t / 40f) % 2 == 0 ? 1 : -1) : 0;
 		int x = width - PHONE_W - MARGIN + shakeX;
@@ -237,9 +212,10 @@ final class LesterCallOverlay {
 
 	private static void renderInCall(GuiGraphicsExtractor g, Font font, float t, int cx, int sy, int sh) {
 		float fadeIn = progress(t, ACCEPT + 250f, 300f);
-		boolean ended = t >= CALL_END;
+		float callEnd = variant.callEnd();
+		boolean ended = t >= callEnd;
 		drawCentered(g, font, "Lester", cx, sy + 16, argb(fadeIn, 0xFFFFFF), false);
-		float callMs = Math.min(t, CALL_END) - ACCEPT;
+		float callMs = Math.min(t, callEnd) - ACCEPT;
 		int seconds = Math.max(0, (int) (callMs / 1000f));
 		String timer = String.format("%02d:%02d", seconds / 60, seconds % 60);
 		drawCentered(g, font, ended ? "Anruf beendet" : timer, cx, sy + 27,
@@ -247,7 +223,7 @@ final class LesterCallOverlay {
 		renderAvatar(g, cx, sy + 58, 14, fadeIn, t);
 
 		// Voice wave: bars move while Lester is talking.
-		boolean talking = !ended && isTalking(t);
+		boolean talking = !ended && variant.isTalking(t - ACCEPT);
 		int bars = 9;
 		int waveY = sy + 88;
 		for (int i = 0; i < bars; i++) {
@@ -303,18 +279,20 @@ final class LesterCallOverlay {
 		if (line < 0) {
 			return;
 		}
-		float since = t - ACCEPT - LINE_STARTS[line];
+		LesterCallVariant v = variant;
+		String text = v.lines()[line];
+		float since = t - ACCEPT - v.lineStarts()[line];
 		// Typed along with the speech: the line is complete when its last spoken part ends.
-		float reveal = clamp01(since / Math.max(1f, LINE_ENDS[line] - LINE_STARTS[line]));
-		int chars = Math.min(LINES[line].length(), (int) Math.ceil(reveal * LINES[line].length()));
-		float fade = clamp01(since / 150f) * (1f - progress(t, CALL_END - 250f, 250f));
+		float reveal = clamp01(since / Math.max(1f, v.lineEnds()[line] - v.lineStarts()[line]));
+		int chars = Math.min(text.length(), (int) Math.ceil(reveal * text.length()));
+		float fade = clamp01(since / 150f) * (1f - progress(t, v.callEnd() - 250f, 250f));
 		if (fade <= 0.02f) {
 			return;
 		}
 		String speaker = "Lester: ";
 		int maxWidth = Math.max(120, Math.min(300, width - PHONE_W - MARGIN * 4));
 		// Wrap the full line so the layout does not jump while typing.
-		List<String> fullRows = wrap(font, LINES[line], maxWidth - font.width(speaker));
+		List<String> fullRows = wrap(font, text, maxWidth - font.width(speaker));
 		List<String> rows = cut(fullRows, chars);
 		int boxWidth = 0;
 		for (String row : fullRows) {

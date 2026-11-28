@@ -8,8 +8,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -31,18 +34,18 @@ import org.slf4j.LoggerFactory;
 /**
  * Fun easter egg: after {@link LesterCallCounter#THRESHOLD} crafts without "Sternengeschmiedet" (only crafts with
  * an item score that allows it, at smith level 100), Lester calls on a phone in the bottom right corner and
- * tells the player he removed the stars. Open inventories stay open; input is blocked while the call runs,
+ * tells the player he removed the stars. Each call picks a random {@link LesterCallVariant}; the bait variant first
+ * plays one second of the real Sternengeschmiedet animation. Open inventories stay open; input is blocked while the call runs,
  * Escape skips it.
  * <p>
  * The counter is saved per account in {@code config/cclive-utilities/lester-call.json}. The voice line is the sound
- * event {@code cclive-utilities:lester_call} ({@code sounds/lester_call.ogg}); without it only subtitles show.
+ * event of the variant (e.g. {@code sounds/lester_call.ogg}); without it only subtitles show.
  * Voice and ringtone follow the config volume {@code lesterCallVolume}.
  */
 public final class LesterCallUtility {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger("cclive-utilities/lester-call");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final Identifier VOICE = Identifier.fromNamespaceAndPath("cclive-utilities", "lester_call");
 	/** Wait after the 1000th craft, so a "Sternengeschmiedet" state message of that very craft can still cancel. */
 	private static final long TRIGGER_DELAY_MS = 1500L;
 
@@ -52,6 +55,10 @@ public final class LesterCallUtility {
 	private static Integer lastSmithLevel;
 	private static long pendingAtMs = -1L;
 	private static long testAtMs = -1L;
+	private static LesterCallVariant testVariant;
+	// Bait phase: the fake Sternengeschmiedet animation runs until baitEndAtMs, then the phone of baitVariant starts.
+	private static long baitEndAtMs = -1L;
+	private static LesterCallVariant baitVariant;
 	private static float lastElapsed = -1f;
 	private static SoundInstance voice;
 	private static boolean initialized = false;
@@ -79,7 +86,7 @@ public final class LesterCallUtility {
 	}
 
 	static boolean isRunning() {
-		return LesterCallOverlay.isRunning();
+		return LesterCallOverlay.isRunning() || baitEndAtMs >= 0L;
 	}
 
 	/**
@@ -129,17 +136,31 @@ public final class LesterCallUtility {
 		}
 	}
 
-	/** Plays the call regardless of the counter and the config toggle (for testing). */
-	public static void playTest() {
-		Minecraft client = Minecraft.getInstance();
-		client.execute(() -> start(client));
+	/** Ids of all variants, for the test command. */
+	public static List<String> variantIds() {
+		List<String> ids = new ArrayList<>();
+		for (LesterCallVariant variant : LesterCallVariant.ALL) {
+			ids.add(variant.id());
+		}
+		return ids;
 	}
 
-	/** Plays the test call after a delay, so the player can open an inventory first. */
-	public static void playTestDelayed(long delayMs) {
+	/**
+	 * Plays the call regardless of the counter and the config toggle (for testing), after {@code delayMs} so an
+	 * inventory can be opened first. {@code variantId} null picks a random variant; returns false if unknown.
+	 */
+	public static boolean playTest(String variantId, long delayMs) {
+		LesterCallVariant variant = variantId == null ? randomVariant() : LesterCallVariant.byId(variantId);
+		if (variant == null) {
+			return false;
+		}
 		Minecraft client = Minecraft.getInstance();
-		long at = System.currentTimeMillis() + delayMs;
-		client.execute(() -> testAtMs = at);
+		long at = System.currentTimeMillis() + Math.max(0L, delayMs);
+		client.execute(() -> {
+			testVariant = variant;
+			testAtMs = at;
+		});
+		return true;
 	}
 
 	/** Short status line for the test command. */
@@ -154,24 +175,54 @@ public final class LesterCallUtility {
 	}
 
 	static void cancel() {
+		baitEndAtMs = -1L;
+		baitVariant = null;
 		LesterCallOverlay.stop();
 		stopVoice();
 		lastElapsed = -1f;
 	}
 
-	private static void start(Minecraft client) {
-		if (client.player == null || LesterCallOverlay.isRunning()) {
+	private static LesterCallVariant randomVariant() {
+		List<LesterCallVariant> all = LesterCallVariant.ALL;
+		return all.get(ThreadLocalRandom.current().nextInt(all.size()));
+	}
+
+	private static void start(Minecraft client, LesterCallVariant variant) {
+		if (client.player == null || isRunning() || StarforgedOverlay.isRunning()) {
 			return;
 		}
-		// Open inventories stay open: the call is drawn over them and clicks are blocked meanwhile.
-		LesterCallOverlay.start();
+		if (variant.baitMs() > 0f) {
+			// Fake Sternengeschmiedet first; it closes the inventory like the real one.
+			StarforgedAnimationUtility.playBait();
+			baitVariant = variant;
+			baitEndAtMs = System.currentTimeMillis() + Math.round(variant.baitMs());
+			return;
+		}
+		startPhone(variant);
+	}
+
+	/** Open inventories stay open: the call is drawn over them and clicks are blocked meanwhile. */
+	private static void startPhone(LesterCallVariant variant) {
+		LesterCallOverlay.start(variant);
 		lastElapsed = -1f;
 	}
 
 	private static void onClientTick(Minecraft client) {
 		if (testAtMs >= 0L && System.currentTimeMillis() >= testAtMs) {
 			testAtMs = -1L;
-			start(client);
+			start(client, testVariant == null ? randomVariant() : testVariant);
+		}
+		if (baitEndAtMs >= 0L && System.currentTimeMillis() >= baitEndAtMs) {
+			// The bait is cut off abruptly, then the phone rings.
+			LesterCallVariant variant = baitVariant;
+			baitEndAtMs = -1L;
+			baitVariant = null;
+			StarforgedAnimationUtility.stopBait();
+			ui(client, SoundEvents.NOTE_BLOCK_BASS.value(), 0.8f, 0.9f);
+			ui(client, SoundEvents.NOTE_BLOCK_BASS.value(), 0.5f, 0.9f);
+			if (variant != null) {
+				startPhone(variant);
+			}
 		}
 		if (pendingAtMs >= 0L && System.currentTimeMillis() >= pendingAtMs && !StarforgedOverlay.isRunning()) {
 			pendingAtMs = -1L;
@@ -179,7 +230,7 @@ public final class LesterCallUtility {
 			if (account != null && isEnabled()) {
 				counts.put(account, 0);
 				save();
-				start(client);
+				start(client, randomVariant());
 			}
 		}
 		float t = LesterCallOverlay.elapsed();
@@ -212,11 +263,12 @@ public final class LesterCallUtility {
 			ui(client, SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.6f);
 			playVoice(client);
 		}
-		if (crossed(prev, now, LesterCallOverlay.CALL_END)) {
+		float callEnd = LesterCallOverlay.variant().callEnd();
+		if (crossed(prev, now, callEnd)) {
 			stopVoice();
 			ui(client, SoundEvents.NOTE_BLOCK_BIT.value(), 1.0f, 0.5f);
 		}
-		if (crossed(prev, now, LesterCallOverlay.CALL_END + 180f)) {
+		if (crossed(prev, now, callEnd + 180f)) {
 			ui(client, SoundEvents.NOTE_BLOCK_BIT.value(), 0.75f, 0.5f);
 		}
 	}
@@ -239,11 +291,12 @@ public final class LesterCallUtility {
 
 	/** Plays the optional recording, if some resource (mod or resource pack) registers the sound event. */
 	private static void playVoice(Minecraft client) {
+		Identifier id = Identifier.fromNamespaceAndPath("cclive-utilities", LesterCallOverlay.variant().sound());
 		float volume = volume();
-		if (volume <= 0f || client.getSoundManager().getSoundEvent(VOICE) == null) {
+		if (volume <= 0f || client.getSoundManager().getSoundEvent(id) == null) {
 			return;
 		}
-		voice = SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(VOICE), 1.0f, volume);
+		voice = SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), 1.0f, volume);
 		client.getSoundManager().play(voice);
 	}
 

@@ -144,11 +144,11 @@ public final class LesterCallUtility {
 	}
 
 	/**
-	 * True while the chat must stay hidden for a bait: from the triggering craft (or the delayed test) until the
-	 * fake Sternengeschmiedet animation is cut off. Read by {@code LesterChatHideMixin} while the chat renders.
+	 * True while the chat must stay hidden: during the whole call, and for a bait already from the triggering
+	 * craft (or the delayed test) on, so the real smithing state does not give it away.
 	 */
-	public static boolean isChatHidden() {
-		return baitEndAtMs >= 0L
+	static boolean isChatHidden() {
+		return isRunning()
 				|| (pendingAtMs >= 0L && pendingVariant != null && pendingVariant.baitMs() > 0f)
 				|| (testAtMs >= 0L && testVariant != null && testVariant.baitMs() > 0f);
 	}

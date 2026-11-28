@@ -1,6 +1,6 @@
 package net.felix.mixin;
 
-import net.felix.utilities.Overall.starforged.LesterCallUtility;
+import net.felix.utilities.Overall.starforged.StarforgedAnimationUtility;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
@@ -10,16 +10,17 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Hides the chat during the Lester bait: otherwise the real smithing state message would show that the craft
- * was not "Sternengeschmiedet" before the fake animation plays. Messages are kept and show again afterwards.
+ * Hides the chat while the Sternengeschmiedet animation or the Lester call runs; for the Lester bait already
+ * before it, otherwise the real smithing state message would give it away. Messages are kept and show again
+ * when the animation ends or is skipped with Escape.
  */
 @Mixin(ChatComponent.class)
-public class LesterChatHideMixin {
+public class AnimationChatHideMixin {
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void cclive$hideChatForBait(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY,
+    private void cclive$hideChatDuringAnimation(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY,
             ChatComponent.DisplayMode displayMode, boolean changeCursorOnInsertions, CallbackInfo ci) {
-        if (LesterCallUtility.isChatHidden()) {
+        if (StarforgedAnimationUtility.isChatHidden()) {
             ci.cancel();
         }
     }

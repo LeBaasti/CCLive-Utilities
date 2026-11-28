@@ -238,6 +238,23 @@ public final class StarforgedAnimationUtility {
 		return new StarforgedOverlay.Visual(null, null);
 	}
 
+	/**
+	 * Starts the real animation as a bait for the Lester call: closes the inventory and shows the last crafted
+	 * item, exactly like a real Sternengeschmiedet (client thread).
+	 */
+	static void playBait() {
+		Minecraft client = Minecraft.getInstance();
+		closeContainerScreen(client);
+		playAnimation(visualForCraft(System.currentTimeMillis()), true);
+	}
+
+	/** Cuts the bait animation off without touching the Lester call (client thread). */
+	static void stopBait() {
+		StarforgedOverlay.stop();
+		worldTick = -1;
+		blockInput = false;
+	}
+
 	/** Name of the last shift-clicked blueprint (batch craft), or null if none was clicked recently. */
 	private static String recentBatchItemName(long nowMs) {
 		ItemStack batch = recent(lastBatchItem, lastBatchAtMs, nowMs);

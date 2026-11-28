@@ -24,8 +24,25 @@ class LesterCallTest {
 		assertEquals(10, LesterCallCounter.add(0, 10));
 		assertEquals(5, LesterCallCounter.add(-3, 5));
 		assertEquals(Integer.MAX_VALUE, LesterCallCounter.add(Integer.MAX_VALUE, 10));
-		assertFalse(LesterCallCounter.reached(999));
-		assertTrue(LesterCallCounter.reached(LesterCallCounter.add(995, 10)));
+		assertFalse(LesterCallCounter.reached(999, 1000));
+		assertTrue(LesterCallCounter.reached(LesterCallCounter.add(995, 10), 1000));
+	}
+
+	@Test
+	void randomThresholdStaysInRange() {
+		java.util.Random random = new java.util.Random(42L);
+		int min = Integer.MAX_VALUE;
+		int max = Integer.MIN_VALUE;
+		for (int i = 0; i < 10_000; i++) {
+			int threshold = LesterCallCounter.randomThreshold(random);
+			assertTrue(LesterCallCounter.isValidThreshold(threshold));
+			min = Math.min(min, threshold);
+			max = Math.max(max, threshold);
+		}
+		assertEquals(900, min);
+		assertEquals(1300, max);
+		assertFalse(LesterCallCounter.isValidThreshold(899));
+		assertFalse(LesterCallCounter.isValidThreshold(1301));
 	}
 
 	@Test

@@ -32,13 +32,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Fun easter egg: after {@link LesterCallCounter#THRESHOLD} crafts without "Sternengeschmiedet" (only crafts with
+ * Fun easter egg: after a random 900..1300 ({@link LesterCallCounter}) crafts without "Sternengeschmiedet" (only crafts with
  * an item score that allows it, at smith level 100), Lester calls on a phone in the bottom right corner and
  * tells the player he removed the stars. Each call picks a random {@link LesterCallVariant}; the bait variant first
  * plays one second of the real Sternengeschmiedet animation. Open inventories stay open; input is blocked while the call runs,
  * Escape skips it.
  * <p>
- * The counter is saved per account in {@code config/cclive-utilities/lester-call.json}. The voice line is the sound
+ * Counter and threshold of the current round are saved per account in {@code config/cclive-utilities/lester-call.json}.
+ * For the bait variant the chat is hidden from the triggering craft until the fake animation ends, so the real
+ * smithing state in the chat does not give the joke away. The voice line is the sound
  * event of the variant (e.g. {@code sounds/lester_call.ogg}); without it only subtitles show.
  * Voice and ringtone follow the config volume {@code lesterCallVolume}.
  */
@@ -46,14 +48,17 @@ public final class LesterCallUtility {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger("cclive-utilities/lester-call");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	/** Wait after the 1000th craft, so a "Sternengeschmiedet" state message of that very craft can still cancel. */
+	/** Wait after the last craft of a round, so a "Sternengeschmiedet" state message of that very craft can still cancel. */
 	private static final long TRIGGER_DELAY_MS = 1500L;
 
 	// Only touched on the client thread.
 	private static final Map<String, Integer> counts = new LinkedHashMap<>();
+	private static final Map<String, Integer> thresholds = new LinkedHashMap<>();
 	private static boolean loaded = false;
 	private static Integer lastSmithLevel;
 	private static long pendingAtMs = -1L;
+	// Chosen when the threshold is reached, so a bait can hide the chat before the state message shows.
+	private static LesterCallVariant pendingVariant;
 	private static long testAtMs = -1L;
 	private static LesterCallVariant testVariant;
 	// Bait phase: the fake Sternengeschmiedet animation runs until baitEndAtMs, then the phone of baitVariant starts.
@@ -117,7 +122,8 @@ public final class LesterCallUtility {
 		int count = LesterCallCounter.add(counts.getOrDefault(account, 0), crafts);
 		counts.put(account, count);
 		save();
-		if (LesterCallCounter.reached(count) && pendingAtMs < 0L) {
+		if (LesterCallCounter.reached(count, threshold(account)) && pendingAtMs < 0L) {
+			pendingVariant = randomVariant();
 			pendingAtMs = System.currentTimeMillis() + TRIGGER_DELAY_MS;
 		}
 	}
@@ -125,15 +131,26 @@ public final class LesterCallUtility {
 	/** A craft got "Sternengeschmiedet": the counter starts over (client thread). */
 	static void onStarforged() {
 		pendingAtMs = -1L;
+		pendingVariant = null;
 		String account = account(Minecraft.getInstance());
 		if (account == null) {
 			return;
 		}
 		ensureLoaded();
-		Integer previous = counts.put(account, 0);
+		Integer previous = counts.get(account);
 		if (previous == null || previous != 0) {
-			save();
+			startRound(account);
 		}
+	}
+
+	/**
+	 * True while the chat must stay hidden for a bait: from the triggering craft (or the delayed test) until the
+	 * fake Sternengeschmiedet animation is cut off. Read by {@code LesterChatHideMixin} while the chat renders.
+	 */
+	public static boolean isChatHidden() {
+		return baitEndAtMs >= 0L
+				|| (pendingAtMs >= 0L && pendingVariant != null && pendingVariant.baitMs() > 0f)
+				|| (testAtMs >= 0L && testVariant != null && testVariant.baitMs() > 0f);
 	}
 
 	/** Ids of all variants, for the test command. */
@@ -170,11 +187,13 @@ public final class LesterCallUtility {
 		ensureLoaded();
 		int count = account == null ? 0 : counts.getOrDefault(account, 0);
 		Integer level = smithLevel(client);
-		return "Crafts ohne Stern: " + count + "/" + LesterCallCounter.THRESHOLD + ", Schmiedelevel: "
+		String threshold = account == null ? "?" : String.valueOf(threshold(account));
+		return "Crafts ohne Stern: " + count + "/" + threshold + ", Schmiedelevel: "
 				+ (level == null ? "unbekannt" : level) + ", aktiv: " + (isEnabled() ? "ja" : "nein");
 	}
 
 	static void cancel() {
+		testAtMs = -1L;
 		baitEndAtMs = -1L;
 		baitVariant = null;
 		LesterCallOverlay.stop();
@@ -225,12 +244,13 @@ public final class LesterCallUtility {
 			}
 		}
 		if (pendingAtMs >= 0L && System.currentTimeMillis() >= pendingAtMs && !StarforgedOverlay.isRunning()) {
+			LesterCallVariant variant = pendingVariant == null ? randomVariant() : pendingVariant;
 			pendingAtMs = -1L;
+			pendingVariant = null;
 			String account = account(client);
 			if (account != null && isEnabled()) {
-				counts.put(account, 0);
-				save();
-				start(client, randomVariant());
+				startRound(account);
+				start(client, variant);
 			}
 		}
 		float t = LesterCallOverlay.elapsed();
@@ -332,6 +352,25 @@ public final class LesterCallUtility {
 
 	// ------------------------------------------------------------------ persistence
 
+	/** Threshold of the account's current round; a missing or invalid one is rolled and saved. */
+	private static int threshold(String account) {
+		ensureLoaded();
+		Integer threshold = thresholds.get(account);
+		if (threshold == null || !LesterCallCounter.isValidThreshold(threshold)) {
+			threshold = LesterCallCounter.randomThreshold(ThreadLocalRandom.current());
+			thresholds.put(account, threshold);
+			save();
+		}
+		return threshold;
+	}
+
+	/** Counter back to 0 with a new random threshold. */
+	private static void startRound(String account) {
+		counts.put(account, 0);
+		thresholds.put(account, LesterCallCounter.randomThreshold(ThreadLocalRandom.current()));
+		save();
+	}
+
 	private static Path file() {
 		return CCLiveUtilities.getConfigDir().resolve("cclive-utilities").resolve("lester-call.json");
 	}
@@ -347,16 +386,25 @@ public final class LesterCallUtility {
 		}
 		try {
 			JsonObject root = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), JsonObject.class);
-			if (root == null || !root.has("crafts") || !root.get("crafts").isJsonObject()) {
+			if (root == null) {
 				return;
 			}
-			for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject("crafts").entrySet()) {
-				if (entry.getValue().isJsonPrimitive()) {
-					counts.put(entry.getKey(), Math.max(0, entry.getValue().getAsInt()));
-				}
-			}
+			readInts(root, "crafts", counts);
+			// Missing in files written before the random threshold; threshold() rolls one then.
+			readInts(root, "thresholds", thresholds);
 		} catch (IOException | RuntimeException e) {
 			LOGGER.warn("Could not read {}", file, e);
+		}
+	}
+
+	private static void readInts(JsonObject root, String key, Map<String, Integer> target) {
+		if (!root.has(key) || !root.get(key).isJsonObject()) {
+			return;
+		}
+		for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject(key).entrySet()) {
+			if (entry.getValue().isJsonPrimitive()) {
+				target.put(entry.getKey(), Math.max(0, entry.getValue().getAsInt()));
+			}
 		}
 	}
 
@@ -364,8 +412,11 @@ public final class LesterCallUtility {
 		Path file = file();
 		JsonObject crafts = new JsonObject();
 		counts.forEach(crafts::addProperty);
+		JsonObject rounds = new JsonObject();
+		thresholds.forEach(rounds::addProperty);
 		JsonObject root = new JsonObject();
 		root.add("crafts", crafts);
+		root.add("thresholds", rounds);
 		try {
 			Files.createDirectories(file.getParent());
 			Files.writeString(file, GSON.toJson(root), StandardCharsets.UTF_8);

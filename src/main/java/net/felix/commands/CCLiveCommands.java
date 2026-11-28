@@ -163,7 +163,10 @@ public class CCLiveCommands {
             .then(literal("lester_call_test")
                 .executes(CCLiveCommands::testLesterCall)
                 .then(literal("status")
-                    .executes(CCLiveCommands::lesterCallStatus)))
+                    .executes(CCLiveCommands::lesterCallStatus))
+                // Starts after 5 s, time to open an inventory
+                .then(literal("delay")
+                    .executes(CCLiveCommands::testLesterCallDelayed)))
             
             .then(literal("mod")
                 .requires(source -> StaffClientAccess.isStaffCommandVisible())
@@ -348,6 +351,12 @@ public class CCLiveCommands {
     private static int testLesterCall(CommandContext<FabricClientCommandSource> context) {
         net.felix.utilities.Overall.starforged.LesterCallUtility.playTest();
         context.getSource().sendFeedback(Component.literal("§bLester-Anruf abgespielt"));
+        return 1;
+    }
+
+    private static int testLesterCallDelayed(CommandContext<FabricClientCommandSource> context) {
+        net.felix.utilities.Overall.starforged.LesterCallUtility.playTestDelayed(5000L);
+        context.getSource().sendFeedback(Component.literal("§bLester ruft in 5 Sekunden an, öffne jetzt ein Inventar"));
         return 1;
     }
 
@@ -702,7 +711,7 @@ public class CCLiveCommands {
         context.getSource().sendFeedback(Component.literal("§7/cclive fragment_animation_test §f- Talismanfragment-Animation testen"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test §f- Sternengeschmiedet-Animation testen (zeigt das Item in der Hand)"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test chat §f- Simuliert 10x-Craft + Sternengeschmiedet im Chat"));
-        context.getSource().sendFeedback(Component.literal("§7/cclive lester_call_test §f- Lester-Anruf testen (§7status§f zeigt den Zähler)"));
+        context.getSource().sendFeedback(Component.literal("§7/cclive lester_call_test §f- Lester-Anruf testen (§7status§f zeigt den Zähler, §7delay§f startet nach 5 s)"));
         context.getSource().sendFeedback(Component.literal(""));
         
         // Debug Commands nur anzeigen wenn Debug aktiviert ist

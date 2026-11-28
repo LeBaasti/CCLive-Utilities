@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.felix.CCLiveUtilities;
 import net.felix.CCLiveUtilitiesConfig;
@@ -19,7 +20,6 @@ import net.felix.Community.leaderboards.panel.SmithSkill;
 import net.felix.utilities.Overall.itemviewer.data.ItemCatalog;
 import net.felix.utilities.Overall.itemviewer.data.ItemData;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.Identifier;
@@ -31,7 +31,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Fun easter egg: after {@link LesterCallCounter#THRESHOLD} crafts without "Sternengeschmiedet" (only crafts with
  * an item score that allows it, at smith level 100), Lester calls on a phone in the bottom right corner and
- * tells the player he removed the stars. Input is blocked while the call runs, Escape skips it.
+ * tells the player he removed the stars. Open inventories stay open; input is blocked while the call runs,
+ * Escape skips it.
  * <p>
  * The counter is saved per account in {@code config/cclive-utilities/lester-call.json}. The voice line is the sound
  * event {@code cclive-utilities:lester_call} ({@code sounds/lester_call.ogg}); without it only subtitles show.
@@ -50,6 +51,7 @@ public final class LesterCallUtility {
 	private static boolean loaded = false;
 	private static Integer lastSmithLevel;
 	private static long pendingAtMs = -1L;
+	private static long testAtMs = -1L;
 	private static float lastElapsed = -1f;
 	private static SoundInstance voice;
 	private static boolean initialized = false;
@@ -64,7 +66,11 @@ public final class LesterCallUtility {
 		initialized = true;
 		ClientTickEvents.END_CLIENT_TICK.register(LesterCallUtility::onClientTick);
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("cclive-utilities", "lester_call"),
-				LesterCallOverlay::render);
+				LesterCallOverlay::renderHud);
+		// The HUD lies under open screens, so the call is drawn again on top of each screen.
+		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) ->
+				ScreenEvents.afterExtract(screen).register((s, g, mouseX, mouseY, delta) ->
+						LesterCallOverlay.renderOverScreen(g)));
 	}
 
 	static boolean isEnabled() {
@@ -129,6 +135,13 @@ public final class LesterCallUtility {
 		client.execute(() -> start(client));
 	}
 
+	/** Plays the test call after a delay, so the player can open an inventory first. */
+	public static void playTestDelayed(long delayMs) {
+		Minecraft client = Minecraft.getInstance();
+		long at = System.currentTimeMillis() + delayMs;
+		client.execute(() -> testAtMs = at);
+	}
+
 	/** Short status line for the test command. */
 	public static String statusText() {
 		Minecraft client = Minecraft.getInstance();
@@ -150,14 +163,16 @@ public final class LesterCallUtility {
 		if (client.player == null || LesterCallOverlay.isRunning()) {
 			return;
 		}
-		if (client.gui.screen() instanceof AbstractContainerScreen<?>) {
-			client.player.closeContainer();
-		}
+		// Open inventories stay open: the call is drawn over them and clicks are blocked meanwhile.
 		LesterCallOverlay.start();
 		lastElapsed = -1f;
 	}
 
 	private static void onClientTick(Minecraft client) {
+		if (testAtMs >= 0L && System.currentTimeMillis() >= testAtMs) {
+			testAtMs = -1L;
+			start(client);
+		}
 		if (pendingAtMs >= 0L && System.currentTimeMillis() >= pendingAtMs && !StarforgedOverlay.isRunning()) {
 			pendingAtMs = -1L;
 			String account = account(client);

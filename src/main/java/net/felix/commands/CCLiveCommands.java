@@ -160,23 +160,7 @@ public class CCLiveCommands {
                     .executes(CCLiveCommands::testStarforgedChat)))
 
             // Lester phone call test; "status" shows the craft counter
-            .then(literal("lester_call_test")
-                .executes(context -> testLesterCall(context, null, 0L))
-                .then(literal("status")
-                    .executes(CCLiveCommands::lesterCallStatus))
-                // Starts after 5 s, time to open an inventory
-                .then(literal("delay")
-                    .executes(context -> testLesterCall(context, null, 5000L)))
-                // A specific variant, optionally delayed
-                .then(argument("variant", StringArgumentType.word())
-                    .suggests((context, builder) -> {
-                        net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds().forEach(builder::suggest);
-                        return builder.buildFuture();
-                    })
-                    .executes(context -> testLesterCall(context, StringArgumentType.getString(context, "variant"), 0L))
-                    .then(literal("delay")
-                        .executes(context -> testLesterCall(context,
-                            StringArgumentType.getString(context, "variant"), 5000L)))))
+            .then(lesterCallTestCommand())
             
             .then(literal("mod")
                 .requires(source -> StaffClientAccess.isStaffCommandVisible())
@@ -356,6 +340,27 @@ public class CCLiveCommands {
         net.felix.utilities.Overall.fragmentdrop.FragmentDropAnimationUtility.playTestAnimation();
         context.getSource().sendFeedback(Component.literal("§aTalismanfragment-Animation abgespielt"));
         return 1;
+    }
+
+    /**
+     * /cclive lester_call_test [status | delay | <variant> [delay]]. Variants are literals, not a word argument,
+     * so "status" and "delay" are not ambiguous with a variant name.
+     */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> lesterCallTestCommand() {
+        LiteralArgumentBuilder<FabricClientCommandSource> command = literal("lester_call_test")
+            .executes(context -> testLesterCall(context, null, 0L))
+            .then(literal("status")
+                .executes(CCLiveCommands::lesterCallStatus))
+            // Starts after 5 s, time to open an inventory
+            .then(literal("delay")
+                .executes(context -> testLesterCall(context, null, 5000L)));
+        for (String variant : net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds()) {
+            command.then(literal(variant)
+                .executes(context -> testLesterCall(context, variant, 0L))
+                .then(literal("delay")
+                    .executes(context -> testLesterCall(context, variant, 5000L))));
+        }
+        return command;
     }
 
     private static int testLesterCall(CommandContext<FabricClientCommandSource> context, String variant, long delayMs) {

@@ -33,7 +33,8 @@
 		"StarforgedSlotClickMixin",
 		"StarforgedMouseInputMixin",
 		"StarforgedKeyboardInputMixin",
-		"AnimationChatHideMixin"
+		"AnimationChatHideMixin",
+		"LabyModChatHideMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

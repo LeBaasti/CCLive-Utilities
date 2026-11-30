@@ -12,11 +12,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
@@ -59,6 +61,10 @@ public final class StarforgedAnimationUtility {
 	private static boolean blockInput = false;
 	// Current tick of the in-world effects, -1 when idle. Only touched on the client thread.
 	private static int worldTick = -1;
+	// System chat held back while an animation runs, with the connection it belongs to. Client thread only.
+	private static final List<ClientboundSystemChatPacket> heldChat = new ArrayList<>();
+	private static ClientPacketListener heldConnection;
+	private static volatile boolean replayingChat = false;
 	private static boolean initialized = false;
 
 	private StarforgedAnimationUtility() {
@@ -96,16 +102,13 @@ public final class StarforgedAnimationUtility {
 		if (!client.isSameThread()) {
 			return;
 		}
-		// State and render calls are queued on the client thread.
 		// One packet may hold several lines (e.g. craft message plus state), so each line is checked.
 		long now = System.currentTimeMillis();
 		boolean starforged = false;
 		for (String line : raw.split("\n")) {
 			if (StarforgedCraftTracker.craftedName(line) != null || StarforgedCraftTracker.isBlueprintBatch(line)) {
-				client.execute(() -> {
-					StarforgedCraftTracker.recordChat(line, now);
-					LesterCallUtility.onCraftMessage(line, recentBatchItemName(now));
-				});
+				StarforgedCraftTracker.recordChat(line, now);
+				LesterCallUtility.onCraftMessage(line, recentBatchItemName(now));
 			} else if (isStarforgedMessage(line)) {
 				starforged = true;
 			}
@@ -113,8 +116,8 @@ public final class StarforgedAnimationUtility {
 		if (!starforged) {
 			return;
 		}
-		// Queued after the craft lines of the same packet, so their crafts are counted before the reset.
-		client.execute(LesterCallUtility::onStarforged);
+		// After the craft lines of the same packet, so their crafts are counted before the reset.
+		LesterCallUtility.onStarforged();
 		if (!isAnimationEnabled()) {
 			return;
 		}
@@ -122,10 +125,8 @@ public final class StarforgedAnimationUtility {
 			return;
 		}
 		lastTriggeredAtMs = now;
-		client.execute(() -> {
-			closeContainerScreen(client);
-			playAnimation(visualForCraft(now), true);
-		});
+		closeContainerScreen(client);
+		playAnimation(visualForCraft(now), true);
 	}
 
 	/**
@@ -302,8 +303,52 @@ public final class StarforgedAnimationUtility {
 		return STARFORGED.equals(EventSoundMatcher.smithingState(EventSoundMatcher.normalize(rawText)));
 	}
 
+	/**
+	 * Holds a system chat message back while an animation hides the chat; works with any chat renderer. Returns
+	 * true if the message was taken. It is delivered by {@link #releaseChat} afterwards.
+	 */
+	public static boolean holdChat(ClientboundSystemChatPacket packet) {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null || !client.isSameThread() || packet.overlay() || !isChatHidden()) {
+			return false;
+		}
+		ClientPacketListener connection = client.getConnection();
+		if (heldConnection != connection) {
+			heldChat.clear();
+			heldConnection = connection;
+		}
+		heldChat.add(packet);
+		return true;
+	}
+
+	/** True while held messages are delivered; they must not trigger sounds or counters again. */
+	public static boolean isReplayingChat() {
+		Minecraft client = Minecraft.getInstance();
+		return replayingChat && client != null && client.isSameThread();
+	}
+
+	private static void releaseChat(Minecraft client) {
+		if (heldChat.isEmpty() || isChatHidden()) {
+			return;
+		}
+		List<ClientboundSystemChatPacket> packets = List.copyOf(heldChat);
+		ClientPacketListener connection = heldConnection;
+		heldChat.clear();
+		heldConnection = null;
+		if (connection == null || client.getConnection() != connection) {
+			return; // Disconnected meanwhile.
+		}
+		replayingChat = true;
+		try {
+			packets.forEach(connection::handleSystemChat);
+		} finally {
+			replayingChat = false;
+		}
+	}
+
 	/** Drives the in-world part (sounds, sparks, supernova, pillar, starfall) once per client tick. */
 	private static void onClientTick(Minecraft client) {
+		releaseChat(client);
 		// Polled as well as handled in StarforgedKeyboardInputMixin: other mods (e.g. LabyMod) may consume
 		// the Escape key event before KeyboardHandler.keyPress sees it.
 		if (isInputBlocked() && InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) {

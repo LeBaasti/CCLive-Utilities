@@ -1,41 +1,32 @@
 package net.felix.utilities.Overall.starforged;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import net.felix.CCLiveUtilitiesConfig;
-import net.felix.utilities.Overall.eventsound.chat.EventSoundMatcher;
+import net.felix.utilities.Overall.animation.AnimationControl;
+import net.felix.utilities.Overall.crafting.CraftTracker;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.Hud;
-import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemLore;
 
 /**
  * Plays a big celebration when the smith grants the very rare smithing state "Sternengeschmiedet", i.e. on
  * {@code [Legend] Schmiedezustand erhalten: [Sternengeschmiedet] ...} (the same message the event sound reacts to):
  * a HUD overlay ({@link StarforgedOverlay}) plus a sound sequence and particles in the world.
- * The crafted item comes from {@link StarforgedCraftTracker} (chat name) and the last clicked blueprint.
+ * The crafted item comes from {@link CraftTracker}.
  * While it plays, the blueprint inventory is closed and player input is blocked.
  */
 public final class StarforgedAnimationUtility {
 
 	private static final long DUPLICATE_COOLDOWN_MS = 1500L;
-	private static final String STARFORGED = "Sternengeschmiedet";
 
 	// In-world timings in client ticks (50 ms); IMPACT_TICK matches StarforgedOverlay.IMPACT (2000 ms).
 	private static final int IMPACT_TICK = 40;
@@ -51,17 +42,9 @@ public final class StarforgedAnimationUtility {
 	}
 
 	private static long lastTriggeredAtMs = 0L;
-	// Last blueprints clicked with "[Linksklick]: Herstellen": left click crafts one, shift + left click 10.
-	// Only touched on the client thread.
-	private static ItemStack lastSingleItem;
-	private static long lastSingleAtMs = -1L;
-	private static ItemStack lastBatchItem;
-	private static long lastBatchAtMs = -1L;
 	private static boolean blockInput = false;
 	// Current tick of the in-world effects, -1 when idle. Only touched on the client thread.
 	private static int worldTick = -1;
-	// HUD visibility (F1) before the animation hid it; null while the animation does not control it.
-	private static Boolean hudHiddenBefore;
 	private static boolean initialized = false;
 
 	private StarforgedAnimationUtility() {
@@ -73,7 +56,33 @@ public final class StarforgedAnimationUtility {
 		}
 		initialized = true;
 		ClientTickEvents.END_CLIENT_TICK.register(StarforgedAnimationUtility::onClientTick);
-		LesterCallUtility.initialize();
+		AnimationControl.register(new AnimationControl.Animation() {
+			@Override
+			public boolean isRunning() {
+				return StarforgedOverlay.isRunning();
+			}
+
+			@Override
+			public boolean blocksInput() {
+				return blockInput && StarforgedOverlay.isRunning();
+			}
+
+			@Override
+			public void cancel() {
+				stop();
+			}
+
+			@Override
+			public void render(GuiGraphicsExtractor g) {
+				StarforgedOverlay.render(g);
+			}
+		});
+		CraftTracker.addListener(new CraftTracker.Listener() {
+			@Override
+			public void onStarforged() {
+				StarforgedAnimationUtility.onStarforged();
+			}
+		});
 	}
 
 	/** True if the animation would play for a starforged state; the event sound is muted then. */
@@ -82,93 +91,27 @@ public final class StarforgedAnimationUtility {
 				&& CCLiveUtilitiesConfig.isModRuntimeEnabled();
 	}
 
-	public static void handleIncomingMessage(Component message, boolean overlay) {
-		if (overlay || message == null) {
-			return;
-		}
-		String raw = message.getString();
-		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
-			return;
-		}
-		// handleSystemChat runs twice per packet: first on the network thread, which re-schedules it on the
-		// client thread (PacketUtils.ensureRunningOnSameThread). Only the client thread pass is used, otherwise
-		// every craft would be counted twice.
-		if (!client.isSameThread()) {
-			return;
-		}
-		// One packet may hold several lines (e.g. craft message plus state), so each line is checked.
+	private static void onStarforged() {
 		long now = System.currentTimeMillis();
-		boolean starforged = false;
-		for (String line : raw.split("\n")) {
-			if (StarforgedCraftTracker.craftedName(line) != null || StarforgedCraftTracker.isBlueprintBatch(line)) {
-				StarforgedCraftTracker.recordChat(line, now);
-				LesterCallUtility.onCraftMessage(line, recentBatchItemName(now));
-			} else if (isStarforgedMessage(line)) {
-				starforged = true;
-			}
-		}
-		if (!starforged) {
-			return;
-		}
-		// After the craft lines of the same packet, so their crafts are counted before the reset.
-		LesterCallUtility.onStarforged();
-		if (!isAnimationEnabled()) {
-			return;
-		}
-		if (now - lastTriggeredAtMs < DUPLICATE_COOLDOWN_MS) {
+		if (!isAnimationEnabled() || now - lastTriggeredAtMs < DUPLICATE_COOLDOWN_MS) {
 			return;
 		}
 		lastTriggeredAtMs = now;
-		closeContainerScreen(client);
-		playAnimation(visualForCraft(now), true);
+		playPreview();
 	}
 
 	/**
-	 * Remembers the item the player clicks to craft in a blueprint inventory; needed for batch crafts,
-	 * whose chat message has no item name. Called from {@code StarforgedSlotClickMixin} on the client thread.
+	 * Plays the animation for the last crafted item and closes the inventory, exactly like a real star. Also for
+	 * addons (client thread); {@link #stop()} cuts it off.
 	 */
-	public static void onSlotClicked(Component screenTitle, ItemStack stack, boolean batch) {
-		if (stack == null || stack.isEmpty() || screenTitle == null) {
-			return;
-		}
-		if (!StarforgedCraftTracker.isBlueprintInventory(screenTitle.getString())) {
-			return;
-		}
-		ItemLore lore = stack.get(DataComponents.LORE);
-		List<String> lines = new ArrayList<>();
-		if (lore != null) {
-			for (Component line : lore.lines()) {
-				lines.add(line.getString());
-			}
-		}
-		if (!StarforgedCraftTracker.isCraftAction(lines)) {
-			return;
-		}
-		if (batch) {
-			lastBatchItem = stack.copy();
-			lastBatchAtMs = System.currentTimeMillis();
-		} else {
-			lastSingleItem = stack.copy();
-			lastSingleAtMs = System.currentTimeMillis();
-		}
+	public static void playPreview() {
+		closeContainerScreen(Minecraft.getInstance());
+		playAnimation(lastCraftVisual(), true);
 	}
 
-	/**
-	 * True while the animation or the Lester call runs: then mouse buttons, scrolling, camera turning and key presses are
-	 * swallowed so the player cannot keep crafting or click anything else. Releases always pass.
-	 */
-	public static boolean isInputBlocked() {
-		return (blockInput && StarforgedOverlay.isRunning()) || LesterCallUtility.isRunning();
-	}
-
-	/**
-	 * True while the chat is hidden: during the Sternengeschmiedet animation and the Lester call (plus the
-	 * lead-in of a bait), so it shows again only when the animation is over. Escape cancels both and brings it back
-	 * at once. Applied by {@link #updateHudVisibility}.
-	 */
-	public static boolean isChatHidden() {
-		return StarforgedOverlay.isRunning() || LesterCallUtility.isChatHidden();
+	private static StarforgedOverlay.Visual lastCraftVisual() {
+		CraftTracker.CraftedItem item = CraftTracker.lastCraftedItem();
+		return new StarforgedOverlay.Visual(item.stack(), item.name());
 	}
 
 	/**
@@ -176,21 +119,17 @@ public final class StarforgedAnimationUtility {
 	 * server had sent them (for testing the item lookup after a shift-click).
 	 */
 	public static void simulateBatchCraftMessages() {
-		handleIncomingMessage(Component.literal("[Legend] Du hast den Bauplan erfolgreich 10x gebaut!"), false);
-		Minecraft client = Minecraft.getInstance();
-		// Queued after the craft message, so the tracker has recorded it; the cooldown is skipped for tests.
-		client.execute(() -> {
-			lastTriggeredAtMs = 0L;
-			handleIncomingMessage(Component.literal("[Legend] Schmiedezustand erhalten: [Sternengeschmiedet]"), false);
-		});
+		// The cooldown is skipped for tests.
+		lastTriggeredAtMs = 0L;
+		CraftTracker.simulate("[Legend] Du hast den Bauplan erfolgreich 10x gebaut!");
+		onStarforged();
 	}
 
-	/** Skips the running animation (Escape) and gives the input back. */
-	public static void cancelAnimation() {
+	/** Ends the running animation and gives the input back. */
+	public static void stop() {
 		StarforgedOverlay.stop();
 		worldTick = -1;
 		blockInput = false;
-		LesterCallUtility.cancel();
 	}
 
 	/**
@@ -211,71 +150,6 @@ public final class StarforgedAnimationUtility {
 		});
 	}
 
-	/**
-	 * Item and name to show. A single craft (left click) names the item in chat; the clicked blueprint is
-	 * used as icon if it matches. A batch craft (shift + left click) has no name, so the shift-clicked
-	 * blueprint provides both.
-	 */
-	private static StarforgedOverlay.Visual visualForCraft(long nowMs) {
-		ItemStack single = recent(lastSingleItem, lastSingleAtMs, nowMs);
-		ItemStack batch = recent(lastBatchItem, lastBatchAtMs, nowMs);
-		String chatName = StarforgedCraftTracker.recentCraftName(nowMs);
-		if (chatName != null) {
-			ItemStack icon = matching(single, chatName);
-			if (icon == null) {
-				icon = matching(batch, chatName);
-			}
-			return new StarforgedOverlay.Visual(icon == null ? null : icon.copy(), Component.literal(chatName));
-		}
-		ItemStack clicked;
-		if (StarforgedCraftTracker.recentCraftWasBatch(nowMs)) {
-			clicked = batch != null ? batch : single;
-		} else {
-			// No craft message seen: take the most recent click of either kind.
-			clicked = batch != null && (single == null || lastBatchAtMs >= lastSingleAtMs) ? batch : single;
-		}
-		if (clicked != null) {
-			Component hover = clicked.getHoverName();
-			Component name = Component.literal(StarforgedCraftTracker.itemName(hover.getString()))
-					.withStyle(hover.getStyle());
-			return new StarforgedOverlay.Visual(clicked.copy(), name);
-		}
-		return new StarforgedOverlay.Visual(null, null);
-	}
-
-	/**
-	 * Starts the real animation as a bait for the Lester call: closes the inventory and shows the last crafted
-	 * item, exactly like a real Sternengeschmiedet (client thread).
-	 */
-	static void playBait() {
-		Minecraft client = Minecraft.getInstance();
-		closeContainerScreen(client);
-		playAnimation(visualForCraft(System.currentTimeMillis()), true);
-	}
-
-	/** Cuts the bait animation off without touching the Lester call (client thread). */
-	static void stopBait() {
-		StarforgedOverlay.stop();
-		worldTick = -1;
-		blockInput = false;
-	}
-
-	/** Name of the last shift-clicked blueprint (batch craft), or null if none was clicked recently. */
-	private static String recentBatchItemName(long nowMs) {
-		ItemStack batch = recent(lastBatchItem, lastBatchAtMs, nowMs);
-		return batch == null ? null : StarforgedCraftTracker.itemName(batch.getHoverName().getString());
-	}
-
-	private static ItemStack recent(ItemStack stack, long atMs, long nowMs) {
-		return stack != null && nowMs - atMs <= StarforgedCraftTracker.CLICK_MEMORY_MS ? stack : null;
-	}
-
-	private static ItemStack matching(ItemStack stack, String chatName) {
-		return stack != null && StarforgedCraftTracker.sameItem(stack.getHoverName().getString(), chatName)
-				? stack
-				: null;
-	}
-
 	/** Closes an open container (e.g. the blueprint inventory) so the player cannot keep crafting. */
 	private static void closeContainerScreen(Minecraft client) {
 		if (client.player != null && client.gui.screen() instanceof AbstractContainerScreen<?>) {
@@ -293,53 +167,8 @@ public final class StarforgedAnimationUtility {
 		worldTick = 0;
 	}
 
-	/** True for the official smith message granting "Sternengeschmiedet"; player chat is rejected. */
-	static boolean isStarforgedMessage(String rawText) {
-		return STARFORGED.equals(EventSoundMatcher.smithingState(EventSoundMatcher.normalize(rawText)));
-	}
-
-	/**
-	 * Start of each HUD frame: hides the HUD like F1 while an animation runs, so every chat renderer is covered,
-	 * and restores the player's own F1 state afterwards.
-	 */
-	public static void updateHudVisibility() {
-		Hud hud = Minecraft.getInstance().gui.hud;
-		if (isChatHidden()) {
-			if (hudHiddenBefore == null) {
-				hudHiddenBefore = hud.isHidden();
-			}
-			if (!hud.isHidden()) {
-				hud.toggle();
-			}
-		} else if (hudHiddenBefore != null) {
-			if (hud.isHidden() != hudHiddenBefore) {
-				hud.toggle();
-			}
-			hudHiddenBefore = null;
-		}
-	}
-
-	/** End of each HUD frame: draws the animations, which must stay visible while the HUD is hidden. */
-	public static void renderAnimations(GuiGraphicsExtractor g, DeltaTracker tickCounter) {
-		if (!StarforgedOverlay.isRunning() && !LesterCallOverlay.isRunning()) {
-			return;
-		}
-		g.nextStratum();
-		StarforgedOverlay.render(g, tickCounter);
-		LesterCallOverlay.renderHud(g, tickCounter);
-	}
-
 	/** Drives the in-world part (sounds, sparks, supernova, pillar, starfall) once per client tick. */
 	private static void onClientTick(Minecraft client) {
-		// Polled as well as handled in StarforgedKeyboardInputMixin: other mods (e.g. LabyMod) may consume
-		// the Escape key event before KeyboardHandler.keyPress sees it.
-		if (isInputBlocked() && InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) {
-			cancelAnimation();
-			if (client.gui.screen() instanceof PauseScreen) {
-				client.gui.setScreen(null);
-			}
-			return;
-		}
 		if (worldTick < 0) {
 			return;
 		}

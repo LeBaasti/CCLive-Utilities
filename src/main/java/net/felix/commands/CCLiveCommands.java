@@ -169,9 +169,6 @@ public class CCLiveCommands {
                 // Feeds the real chat messages through the detection (uses the last clicked blueprint)
                 .then(literal("chat")
                     .executes(CCLiveCommands::testStarforgedChat)))
-
-            // Lester phone call test; "status" shows the craft counter
-            .then(lesterCallTestCommand())
             
             .then(literal("mod")
                 .requires(source -> StaffClientAccess.isStaffCommandVisible())
@@ -363,46 +360,6 @@ public class CCLiveCommands {
             return 0;
         }
         context.getSource().sendFeedback(Component.literal("§aTalismanfragment-Animation abgespielt: §f" + played));
-        return 1;
-    }
-
-    /**
-     * /cclive lester_call_test [status | delay | <variant> [delay]]. Variants are literals, not a word argument,
-     * so "status" and "delay" are not ambiguous with a variant name.
-     */
-    private static LiteralArgumentBuilder<FabricClientCommandSource> lesterCallTestCommand() {
-        LiteralArgumentBuilder<FabricClientCommandSource> command = literal("lester_call_test")
-            .executes(context -> testLesterCall(context, null, 0L))
-            .then(literal("status")
-                .executes(CCLiveCommands::lesterCallStatus))
-            // Starts after 5 s, time to open an inventory
-            .then(literal("delay")
-                .executes(context -> testLesterCall(context, null, 5000L)));
-        for (String variant : net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds()) {
-            command.then(literal(variant)
-                .executes(context -> testLesterCall(context, variant, 0L))
-                .then(literal("delay")
-                    .executes(context -> testLesterCall(context, variant, 5000L))));
-        }
-        return command;
-    }
-
-    private static int testLesterCall(CommandContext<FabricClientCommandSource> context, String variant, long delayMs) {
-        if (!net.felix.utilities.Overall.starforged.LesterCallUtility.playTest(variant, delayMs)) {
-            context.getSource().sendError(Component.literal("Unbekannte Variante: " + variant + " (verfügbar: "
-                + String.join(", ", net.felix.utilities.Overall.starforged.LesterCallUtility.variantIds()) + ")"));
-            return 0;
-        }
-        String name = variant == null ? "zufällige Variante" : "Variante " + variant;
-        context.getSource().sendFeedback(Component.literal(delayMs > 0L
-            ? "§bLester ruft in " + delayMs / 1000L + " Sekunden an (" + name + "), öffne jetzt ein Inventar"
-            : "§bLester-Anruf abgespielt (" + name + ")"));
-        return 1;
-    }
-
-    private static int lesterCallStatus(CommandContext<FabricClientCommandSource> context) {
-        context.getSource().sendFeedback(Component.literal("§b"
-                + net.felix.utilities.Overall.starforged.LesterCallUtility.statusText()));
         return 1;
     }
 
@@ -751,7 +708,6 @@ public class CCLiveCommands {
         context.getSource().sendFeedback(Component.literal("§7/cclive fragment_animation_test [anhänger] §f- Talismanfragment-Animation testen"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test §f- Sternengeschmiedet-Animation testen (zeigt das Item in der Hand)"));
         context.getSource().sendFeedback(Component.literal("§7/cclive starforged_animation_test chat §f- Simuliert 10x-Craft + Sternengeschmiedet im Chat"));
-        context.getSource().sendFeedback(Component.literal("§7/cclive lester_call_test §f- Lester-Anruf testen [§7classic§f|§7bait§f] [§7delay§f] (§7status§f zeigt den Zähler)"));
         context.getSource().sendFeedback(Component.literal(""));
         
         // Debug Commands nur anzeigen wenn Debug aktiviert ist

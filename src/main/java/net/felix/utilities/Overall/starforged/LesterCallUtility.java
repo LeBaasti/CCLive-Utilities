@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.felix.CCLiveUtilities;
 import net.felix.CCLiveUtilitiesConfig;
 import net.felix.Community.leaderboards.collectors.SmithSkillCollector;
@@ -77,8 +76,6 @@ public final class LesterCallUtility {
 		}
 		initialized = true;
 		ClientTickEvents.END_CLIENT_TICK.register(LesterCallUtility::onClientTick);
-		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("cclive-utilities", "lester_call"),
-				LesterCallOverlay::renderHud);
 		// The HUD lies under open screens, so the call is drawn again on top of each screen.
 		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) ->
 				ScreenEvents.afterExtract(screen).register((s, g, mouseX, mouseY, delta) ->

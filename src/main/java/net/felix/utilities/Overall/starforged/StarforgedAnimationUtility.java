@@ -6,20 +6,19 @@ import java.util.concurrent.ThreadLocalRandom;
 import net.felix.CCLiveUtilitiesConfig;
 import net.felix.utilities.Overall.eventsound.chat.EventSoundMatcher;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -61,10 +60,8 @@ public final class StarforgedAnimationUtility {
 	private static boolean blockInput = false;
 	// Current tick of the in-world effects, -1 when idle. Only touched on the client thread.
 	private static int worldTick = -1;
-	// System chat held back while an animation runs, with the connection it belongs to. Client thread only.
-	private static final List<ClientboundSystemChatPacket> heldChat = new ArrayList<>();
-	private static ClientPacketListener heldConnection;
-	private static volatile boolean replayingChat = false;
+	// HUD visibility (F1) before the animation hid it; null while the animation does not control it.
+	private static Boolean hudHiddenBefore;
 	private static boolean initialized = false;
 
 	private StarforgedAnimationUtility() {
@@ -76,8 +73,6 @@ public final class StarforgedAnimationUtility {
 		}
 		initialized = true;
 		ClientTickEvents.END_CLIENT_TICK.register(StarforgedAnimationUtility::onClientTick);
-		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("cclive-utilities", "starforged_animation"),
-				StarforgedOverlay::render);
 		LesterCallUtility.initialize();
 	}
 
@@ -170,7 +165,7 @@ public final class StarforgedAnimationUtility {
 	/**
 	 * True while the chat is hidden: during the Sternengeschmiedet animation and the Lester call (plus the
 	 * lead-in of a bait), so it shows again only when the animation is over. Escape cancels both and brings it back
-	 * at once. Read by {@code AnimationChatHideMixin} while the chat renders.
+	 * at once. Applied by {@link #updateHudVisibility}.
 	 */
 	public static boolean isChatHidden() {
 		return StarforgedOverlay.isRunning() || LesterCallUtility.isChatHidden();
@@ -304,51 +299,38 @@ public final class StarforgedAnimationUtility {
 	}
 
 	/**
-	 * Holds a system chat message back while an animation hides the chat; works with any chat renderer. Returns
-	 * true if the message was taken. It is delivered by {@link #releaseChat} afterwards.
+	 * Start of each HUD frame: hides the HUD like F1 while an animation runs, so every chat renderer is covered,
+	 * and restores the player's own F1 state afterwards.
 	 */
-	public static boolean holdChat(ClientboundSystemChatPacket packet) {
-		Minecraft client = Minecraft.getInstance();
-		if (client == null || !client.isSameThread() || packet.overlay() || !isChatHidden()) {
-			return false;
+	public static void updateHudVisibility() {
+		Hud hud = Minecraft.getInstance().gui.hud;
+		if (isChatHidden()) {
+			if (hudHiddenBefore == null) {
+				hudHiddenBefore = hud.isHidden();
+			}
+			if (!hud.isHidden()) {
+				hud.toggle();
+			}
+		} else if (hudHiddenBefore != null) {
+			if (hud.isHidden() != hudHiddenBefore) {
+				hud.toggle();
+			}
+			hudHiddenBefore = null;
 		}
-		ClientPacketListener connection = client.getConnection();
-		if (heldConnection != connection) {
-			heldChat.clear();
-			heldConnection = connection;
-		}
-		heldChat.add(packet);
-		return true;
 	}
 
-	/** True while held messages are delivered; they must not trigger sounds or counters again. */
-	public static boolean isReplayingChat() {
-		Minecraft client = Minecraft.getInstance();
-		return replayingChat && client != null && client.isSameThread();
-	}
-
-	private static void releaseChat(Minecraft client) {
-		if (heldChat.isEmpty() || isChatHidden()) {
+	/** End of each HUD frame: draws the animations, which must stay visible while the HUD is hidden. */
+	public static void renderAnimations(GuiGraphicsExtractor g, DeltaTracker tickCounter) {
+		if (!StarforgedOverlay.isRunning() && !LesterCallOverlay.isRunning()) {
 			return;
 		}
-		List<ClientboundSystemChatPacket> packets = List.copyOf(heldChat);
-		ClientPacketListener connection = heldConnection;
-		heldChat.clear();
-		heldConnection = null;
-		if (connection == null || client.getConnection() != connection) {
-			return; // Disconnected meanwhile.
-		}
-		replayingChat = true;
-		try {
-			packets.forEach(connection::handleSystemChat);
-		} finally {
-			replayingChat = false;
-		}
+		g.nextStratum();
+		StarforgedOverlay.render(g, tickCounter);
+		LesterCallOverlay.renderHud(g, tickCounter);
 	}
 
 	/** Drives the in-world part (sounds, sparks, supernova, pillar, starfall) once per client tick. */
 	private static void onClientTick(Minecraft client) {
-		releaseChat(client);
 		// Polled as well as handled in StarforgedKeyboardInputMixin: other mods (e.g. LabyMod) may consume
 		// the Escape key event before KeyboardHandler.keyPress sees it.
 		if (isInputBlocked() && InputConstants.isKeyDown(InputConstants.KEY_ESCAPE)) {

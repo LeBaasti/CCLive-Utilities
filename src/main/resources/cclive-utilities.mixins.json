@@ -33,7 +33,8 @@
 		"MouseClickMixin",
 		"StarforgedSlotClickMixin",
 		"StarforgedMouseInputMixin",
-		"StarforgedKeyboardInputMixin"
+		"StarforgedKeyboardInputMixin",
+		"StatsScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -42,8 +42,6 @@ final class LesterCallOverlay {
 	private static final int COLOR_ACCENT = 0x5FC1E8;
 	private static final int COLOR_GREEN = 0x3DCB5A;
 	private static final int COLOR_RED = 0xE0453A;
-	private static final int COLOR_SKIN = 0xE2B48E;
-	private static final int COLOR_SHIRT = 0x5B6B3C;
 
 	private static long startedAtMs = -1L;
 	private static LesterCallVariant variant = LesterCallVariant.CLASSIC;
@@ -194,7 +192,7 @@ final class LesterCallOverlay {
 		float fadeOut = 1f - progress(t, ACCEPT, 250f);
 		float pulse = 0.55f + 0.45f * (float) Math.sin(t / 180.0);
 		drawCentered(g, font, "Eingehender Anruf", cx, sy + 15, argb(fadeOut * pulse, 0xCFE6F5), true);
-		renderAvatar(g, cx, sy + 50, 16, fadeOut, t);
+		renderAvatar(g, cx, sy + 50, 16, fadeOut);
 		drawCentered(g, font, "Lester", cx, sy + 72, argb(fadeOut, 0xFFFFFF), false);
 		drawCentered(g, font, "Mobil", cx, sy + 83, argb(fadeOut * 0.7f, 0x9FB3C4), true);
 
@@ -220,7 +218,7 @@ final class LesterCallOverlay {
 		String timer = String.format("%02d:%02d", seconds / 60, seconds % 60);
 		drawCentered(g, font, ended ? "Anruf beendet" : timer, cx, sy + 27,
 				argb(fadeIn, ended ? COLOR_RED : 0x9FB3C4), true);
-		renderAvatar(g, cx, sy + 58, 14, fadeIn, t);
+		renderAvatar(g, cx, sy + 58, 14, fadeIn);
 
 		// Voice wave: bars move while Lester is talking.
 		boolean talking = !ended && variant.isTalking(t - ACCEPT);
@@ -240,23 +238,15 @@ final class LesterCallOverlay {
 		drawHandset(g, cx, by, argb(fadeIn, 0xFFFFFF), true);
 	}
 
-	/** Generic contact picture: a bald man with glasses and a green shirt. */
-	private static void renderAvatar(GuiGraphicsExtractor g, int cx, int cy, int r, float alpha, float t) {
+	/** Neutral contact picture: the usual empty-profile silhouette. */
+	private static void renderAvatar(GuiGraphicsExtractor g, int cx, int cy, int r, float alpha) {
 		if (alpha <= 0.02f) {
 			return;
 		}
 		circle(g, cx, cy, r + 1, argb(alpha, COLOR_ACCENT));
 		circle(g, cx, cy, r, argb(alpha, 0x34495E));
-		int head = Math.max(3, r * 2 / 5);
-		// Shoulders, kept inside the circle.
-		roundRect(g, cx - r * 2 / 3, cy + r / 3, r * 4 / 3, r * 2 / 3 - 1, 4, argb(alpha, COLOR_SHIRT));
-		circle(g, cx, cy - r / 6, head, argb(alpha, COLOR_SKIN));
-		// Glasses.
-		int gy = cy - r / 6;
-		int dark = argb(alpha, 0x1B1B1B);
-		g.fill(cx - head + 1, gy - 1, cx - 1, gy + 1, dark);
-		g.fill(cx + 1, gy - 1, cx + head - 1, gy + 1, dark);
-		g.fill(cx - 1, gy - 1, cx + 1, gy, dark);
+		roundRect(g, cx - r / 2, cy + r / 4, r, r / 2, 4, argb(alpha, 0x9FB3C4));
+		circle(g, cx, cy - r / 4, Math.max(3, r / 3), argb(alpha, 0x9FB3C4));
 	}
 
 	/** Tiny handset icon; tilted down for hang up. */

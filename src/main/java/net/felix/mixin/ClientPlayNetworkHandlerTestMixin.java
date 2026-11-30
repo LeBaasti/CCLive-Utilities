@@ -30,26 +30,20 @@ public abstract class ClientPlayNetworkHandlerTestMixin {
         cancellable = true
     )
     private void onGameMessage(ClientboundSystemChatPacket packet, CallbackInfo ci) {
-        // Messages released after an animation were already seen by the detections below.
-        boolean replay = net.felix.utilities.Overall.starforged.StarforgedAnimationUtility.isReplayingChat();
-        if (!replay && packet != null && !packet.overlay() && packet.content() != null) {
+        if (packet != null && !packet.overlay() && packet.content() != null) {
             String plain = packet.content().getString();
             Minecraft client = Minecraft.getInstance();
             if (client != null) {
                 client.execute(() -> PlayLegendLanguageSwitch.apply(plain));
             }
         }
-        if (!replay && packet != null) {
+        if (packet != null) {
             EventSoundChat.handleIncomingMessage(packet.content(), packet.overlay());
             net.felix.utilities.Overall.fragmentdrop.FragmentDropAnimationUtility.handleIncomingMessage(packet.content(), packet.overlay());
             net.felix.utilities.Overall.starforged.StarforgedAnimationUtility.handleIncomingMessage(packet.content(), packet.overlay());
         }
 
         if (packet == null) {
-            return;
-        }
-        if (!replay && net.felix.utilities.Overall.starforged.StarforgedAnimationUtility.holdChat(packet)) {
-            ci.cancel();
             return;
         }
         

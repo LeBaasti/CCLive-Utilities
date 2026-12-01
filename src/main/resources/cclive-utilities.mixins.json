@@ -40,7 +40,9 @@
 		"StarforgedMouseInputMixin",
 		"StarforgedKeyboardInputMixin",
 		"StatsScreenMixin",
-		"ClientLevelMixin"
+		"ClientLevelMixin",
+		"CombatPacketMixin",
+		"CombatParticleMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

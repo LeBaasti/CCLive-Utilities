@@ -384,6 +384,19 @@ public final class ShredTracker {
 		}
 
 		@Override
+		public float getScale() {
+			float scale = config().shredTrackerScale;
+			return scale <= 0f ? 1.0f : scale;
+		}
+
+		@Override
+		public void setScale(float scale) {
+			if (Float.isFinite(scale)) {
+				config().shredTrackerScale = Math.max(0.1f, Math.min(5.0f, scale));
+			}
+		}
+
+		@Override
 		public void setSize(int width, int height) {
 			float scaleX = (float) width / width(Minecraft.getInstance(), lines());
 			float scaleY = (float) height / height();

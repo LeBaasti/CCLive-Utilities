@@ -39,7 +39,8 @@
 		"StarforgedSlotClickMixin",
 		"StarforgedMouseInputMixin",
 		"StarforgedKeyboardInputMixin",
-		"StatsScreenMixin"
+		"StatsScreenMixin",
+		"ClientLevelMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

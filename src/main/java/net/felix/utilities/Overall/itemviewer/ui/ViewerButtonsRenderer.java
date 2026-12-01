@@ -35,8 +35,8 @@ import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.isViewerSett
 import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.isViewerSettingsMenuOpen;
 import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.lastMouseX;
 import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.lastMouseY;
-import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.showCosts;
-import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.showOwnedResources;
+import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.isShowCosts;
+import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.isShowOwnedResources;
 import static net.felix.utilities.Overall.itemviewer.ui.ViewerState.sortDropdownOpen;
 
 /**
@@ -181,11 +181,11 @@ public final class ViewerButtonsRenderer {
         drawFlatBox(context, menuX, buttonY, menuWidth, menuHeight, UiTheme.PANEL, UiTheme.ACCENT);
 
         int costsButtonX = getViewerSettingsCostsButtonX(menuX);
-        renderViewerSettingsMenuToggleButton(context, client, costsButtonX, buttonY, menuButtonWidth, menuHeight, "$", showCosts);
+        renderViewerSettingsMenuToggleButton(context, client, costsButtonX, buttonY, menuButtonWidth, menuHeight, "$", isShowCosts());
         int dividerX = costsButtonX + menuButtonWidth;
         context.fill(dividerX, buttonY + 1, dividerX + 1, buttonY + menuHeight - 1, UiTheme.BORDER);
         int ownedButtonX = getViewerSettingsOwnedButtonX(menuX);
-        renderViewerSettingsMenuToggleButton(context, client, ownedButtonX, buttonY, menuButtonWidth, menuHeight, "x/x", showOwnedResources);
+        renderViewerSettingsMenuToggleButton(context, client, ownedButtonX, buttonY, menuButtonWidth, menuHeight, "x/x", isShowOwnedResources());
     }
 
     private static void renderViewerSettingsMenuToggleButton(

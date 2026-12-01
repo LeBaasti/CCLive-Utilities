@@ -2104,7 +2104,7 @@ public class CCLiveUtilitiesConfig {
     public static Screen createConfigScreen(Screen parent) {
         // Beim erneuten Öffnen Availability an aktuellen Config-Stand anpassen
         dataTrackingUiBuilt = false;
-        return YetAnotherConfigLib.createBuilder()
+        YetAnotherConfigLib lib = YetAnotherConfigLib.createBuilder()
                 .title(Component.literal("CCLive Utilities Configuration"))
                 .category(ConfigCategory.createBuilder()
                         .name(Component.literal("Overall"))
@@ -3121,8 +3121,8 @@ public class CCLiveUtilitiesConfig {
                     HANDLER.save();
                     net.felix.api.CCLiveAddons.saveOptions();
                 })
-                .build()
-                .generateScreen(parent);
+                .build();
+        return net.felix.utilities.Overall.ui.UiConfigScreen.createOrFallback(lib, parent);
     }
 
     private static Option<RateDisplayUnit> rateUnitOption(

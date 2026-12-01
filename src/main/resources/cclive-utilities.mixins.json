@@ -26,6 +26,7 @@
 		"PlayerTextDisplayIconMixin",
 		"DrawContextMixin",
 		"CharmItemModelMixin",
+		"ClientTextTooltipAccess",
 		"GuiRendererScissorMixin",
 		"ScreenMixin",
 		"ViewerSearchKeyboardMixin",

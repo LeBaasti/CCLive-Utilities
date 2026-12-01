@@ -52,6 +52,7 @@ import net.felix.utilities.Overall.npcalerts.overlay.draggable.NpcAlertsSeparate
 import net.felix.utilities.Overall.npcalerts.overlay.draggable.StarAspectDraggableOverlay;
 import net.felix.utilities.Overall.ui.UiButton;
 import net.felix.utilities.Overall.ui.UiPanel;
+import net.felix.utilities.Overall.ui.UiConfigScreen;
 import net.felix.utilities.Overall.ui.UiSearchField;
 import net.felix.utilities.Overall.ui.UiTheme;
 import net.felix.utilities.Overall.ui.UiToggle;
@@ -138,12 +139,37 @@ public class OverlayEditorScreen extends Screen {
     // Overlay settings & detail panels
     private final OverlayListPanel overlayListPanel = new OverlayListPanel();
     private DetailSettingsPanel activeDetailPanel = null;
-    
+    private String pendingDetailOverlayKey = null;
+
     public OverlayEditorScreen() {
+        this(currentGuiScreen());
+    }
+
+    public OverlayEditorScreen(Screen previousScreen) {
         super(ModTexts.text("cclive.f6.screen"));
-        // Store the current screen before opening the overlay editor
-        this.previousScreen = Minecraft.getInstance().gui.screen();
+        this.previousScreen = previousScreen;
         initializeOverlays();
+    }
+
+    private static Screen currentGuiScreen() {
+        Minecraft client = Minecraft.getInstance();
+        return client != null ? client.gui.screen() : null;
+    }
+
+    /**
+     * Opens the F6 editor with the overlay list open and, when {@code overlayKey} has detail
+     * settings, its detail panel open on top.
+     */
+    public static void openFor(Screen previous, String overlayKey) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null) {
+            return;
+        }
+        OverlayEditorScreen editor = new OverlayEditorScreen(previous);
+        editor.overlayListPanel.setOpen(true);
+        editor.pendingDetailOverlayKey = overlayKey;
+        OverlayEditorUtility.setOverlayEditorOpen(true);
+        client.gui.setScreen(editor);
     }
     
     public void refreshOverlays() {
@@ -628,8 +654,23 @@ public class OverlayEditorScreen extends Screen {
 
         overlayListPanel.attachWidgets(font, width, height, this::buildOverlayListEntries,
             this::onToggleOverlayEntry, this::addWidget, this::removeWidget);
+        overlayListPanel.setHost(this);
+        boolean openedPendingDetail = false;
+        if (pendingDetailOverlayKey != null) {
+            String targetKey = pendingDetailOverlayKey;
+            pendingDetailOverlayKey = null;
+            for (OverlayListPanel.Entry entry : buildOverlayListEntries()) {
+                if (entry.overlay() != null && targetKey.equals(overlayKey(entry.overlay()))) {
+                    if (entry.hasDetails()) {
+                        openDetailPanelForEntry(entry);
+                        openedPendingDetail = true;
+                    }
+                    break;
+                }
+            }
+        }
         overlayListPanel.syncLayout(width, height, detailPanelOpen());
-        if (activeDetailPanel != null) {
+        if (activeDetailPanel != null && !openedPendingDetail) {
             activeDetailPanel.rebuild(font);
         }
     }
@@ -638,7 +679,8 @@ public class OverlayEditorScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         F6MenuBackground.setSuppressUnderlyingDim(true);
         try {
-            if (previousScreen != null) {
+            // The config page would hide the game and the overlays behind the editor.
+            if (previousScreen != null && !(previousScreen instanceof UiConfigScreen)) {
                 previousScreen.extractRenderState(context, mouseX, mouseY, delta);
             }
         } finally {
@@ -911,7 +953,7 @@ public class OverlayEditorScreen extends Screen {
                 OverlayDockLayout.shownWidth(overlay), OverlayDockLayout.shownHeight(overlay));
     }
 
-    private static String overlayKey(DraggableOverlay overlay) {
+    public static String overlayKey(DraggableOverlay overlay) {
         String id = overlay.dockId();
         if (id != null && !id.isBlank()) {
             return id;
@@ -1711,11 +1753,23 @@ public class OverlayEditorScreen extends Screen {
                 return true;
             }
         }
+        if (activeDetailPanel == null
+                && (event.modifiers() & InputConstants.MOD_CONTROL) != 0
+                && (event.modifiers() & InputConstants.MOD_ALT) == 0
+                && Character.toLowerCase(event.shortcutKey()) == 'f') {
+            overlayListPanel.setOpen(true);
+            overlayListPanel.syncLayout(width, height, false);
+            overlayListPanel.focusSearch(this::setFocused);
+            return true;
+        }
         if (overlayListPanel.isOpen() && activeDetailPanel == null) {
             if (keyCode == InputConstants.KEY_ESCAPE) {
                 overlayListPanel.setOpen(false);
                 overlayListPanel.syncLayout(width, height, detailPanelOpen());
                 setFocused(null);
+                return true;
+            }
+            if (overlayListPanel.keyPressed(event)) {
                 return true;
             }
             if (overlayListPanel.isSearchFocused() || getFocused() instanceof net.minecraft.client.gui.components.EditBox) {
@@ -2125,7 +2179,7 @@ public class OverlayEditorScreen extends Screen {
      * Erstellt die Liste der Overlays für das Overlay-Settings-Panel.
      * Kit-Filter-Buttons werden als ein Eintrag "Kit Filter" gruppiert.
      */
-    private List<OverlayListPanel.Entry> buildOverlayListEntries() {
+    public List<OverlayListPanel.Entry> buildOverlayListEntries() {
         List<OverlayListPanel.Entry> displayList = new ArrayList<>();
         boolean hasKitFilterButtons = false;
         boolean kitFilterEnabled = false;
@@ -2180,7 +2234,7 @@ public class OverlayEditorScreen extends Screen {
         return false;
     }
 
-    private void openDetailPanelForEntry(OverlayListPanel.Entry entry) {
+    public void openDetailPanelForEntry(OverlayListPanel.Entry entry) {
         DraggableOverlay overlay = entry.overlay();
         if (overlay == null || !hasDetailSettings(overlay)) {
             return;

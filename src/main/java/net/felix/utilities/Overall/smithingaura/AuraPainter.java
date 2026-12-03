@@ -114,14 +114,8 @@ final class AuraPainter {
 		}
 		glow(0, 0, 9, color, (0.22f + 0.1f * pulse) * aura);
 		switch (state) {
-			case LAVA -> {
-				glow(0, 5, 7, 0xFF7A18, 0.4f * aura);
-				flames(6, 9, 0xFFA030, slot);
-			}
-			case DRAGON -> {
-				flames(8, 12, mix(color, 0xFFD040, 0.35f), slot);
-				rays(6, 8, 0.25f, 0.28f * slot);
-			}
+			case LAVA -> glow(0, 5, 7, 0xFF7A18, 0.4f * aura);
+			case DRAGON -> rays(6, 8, 0.25f, 0.28f * slot);
 			case DEMON -> {
 				for (int i = 0; i < 6; i++) {
 					float angle = -time * 1.3f + i * TAU / 6;
@@ -201,7 +195,7 @@ final class AuraPainter {
 		auraShimmer(strength);
 	}
 
-	/** Sparkles (and Titan's sheen). Clipped to the slot, unlike flames and embers that may rise above it. */
+	/** Sparkles (and Titan's sheen). Clipped to the slot, unlike embers that may rise above it. */
 	void auraShimmer(float strength) {
 		float s = strength * slotIntensity;
 		switch (state) {
@@ -285,19 +279,6 @@ final class AuraPainter {
 	}
 
 	// ---- Building blocks ----
-
-	private void flames(int count, float height, int tipColor, float strength) {
-		int transparent = argb(tipColor, 0);
-		int left = argb(color, 0.6f * strength);
-		int right = argb(tipColor, 0.6f * strength);
-		for (int i = 0; i < count; i++) {
-			float px = -8 + 16 * (i + 0.5f) / count;
-			float length = height * (0.55f + 0.45f * wave(0.9f + 0.5f * random(seed, i), i));
-			float tipX = px + wave(0.8f, i + 3);
-			tri(px - 2.6f, 8, transparent, px, 8, left, tipX, 8 - length, transparent);
-			tri(px + 2.6f, 8, transparent, px, 8, right, tipX, 8 - length, transparent);
-		}
-	}
 
 	private void embers(int count, int tint, float strength) {
 		for (int i = 0; i < count; i++) {

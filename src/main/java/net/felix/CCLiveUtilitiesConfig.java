@@ -1331,16 +1331,6 @@ public class CCLiveUtilitiesConfig {
         }
     }
 
-    // Item marker settings
-    @SerialEntry
-    public boolean markEquippedItems = true; // Marks equipped items in the collections
-
-    @SerialEntry
-    public boolean markFullExperienceItems = true; // Marks items with 100% experience in the equipment selection
-
-    @SerialEntry
-    public boolean markUpgradableCrystals = true; // Marks power crystals whose upgrade costs are met
-
     // Modern tooltip settings
     @SerialEntry
     public boolean modernTooltipsEnabled = true; // Dark flat design for every tooltip
@@ -1353,6 +1343,16 @@ public class CCLiveUtilitiesConfig {
 
     @SerialEntry
     public int modernTooltipsScale = 75; // Size in percent, snapped to whole screen pixels
+
+    // Item marker settings
+    @SerialEntry
+    public boolean markEquippedItems = true; // Marks equipped items in the collections
+
+    @SerialEntry
+    public boolean markFullExperienceItems = true; // Marks items with 100% experience in the equipment selection
+
+    @SerialEntry
+    public boolean markUpgradableCrystals = true; // Marks power crystals whose upgrade costs are met
 
     // Search Bar Settings
     @SerialEntry

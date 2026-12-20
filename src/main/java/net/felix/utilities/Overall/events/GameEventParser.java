@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -35,6 +36,12 @@ public final class GameEventParser {
 	private static final Pattern QUEUE_ENTRY = Pattern.compile(
 			"^\\s*\\d+\\. (.+?) \\((?:T|Tier )?(\\d+)[^)]*\\) - (?:ca\\.|approx\\.) (\\d{1,2}):(\\d{2})(?: ?(AM|PM))?",
 			Pattern.CASE_INSENSITIVE);
+
+	/** Lore of the vote menu's world switch button: "[Linksklick] Welt wechseln". */
+	private static final Pattern WORLD_SWITCH = Pattern.compile("Welt wechseln|switch world", Pattern.CASE_INSENSITIVE);
+
+	/** Names of the vote menu item whose lore lists the queue. */
+	private static final List<String> QUEUE_ITEM_NAMES = List.of("Warteschlange", "Queue");
 
 	/** Travel menu lore "Aktuelles Event (01:54):" with the time left as mm:ss or h:mm:ss. */
 	private static final Pattern MENU_CURRENT = Pattern.compile(
@@ -72,7 +79,10 @@ public final class GameEventParser {
 		return Optional.empty();
 	}
 
-	/** Voted event that waits for the next phase. */
+	/**
+	 * Voted event from its "wurde gewählt" announcement. The vote message itself
+	 * ("... 10/10 Stimmen erreicht.") comes with it and is ignored, so one vote counts once.
+	 */
 	public static Optional<Voted> parseVoted(String text) {
 		if (text == null) {
 			return Optional.empty();
@@ -81,12 +91,8 @@ public final class GameEventParser {
 		if (!m.find()) {
 			return Optional.empty();
 		}
-		World world = World.byName(m.group(3));
-		Type type = Type.byName(m.group(1), world);
-		if (type == null) {
-			return Optional.empty();
-		}
-		return Optional.of(new Voted(type, Integer.parseInt(m.group(2))));
+		Type type = Type.byName(m.group(1), World.byName(m.group(3)));
+		return type == null ? Optional.empty() : Optional.of(new Voted(type, Integer.parseInt(m.group(2))));
 	}
 
 	/**
@@ -147,8 +153,34 @@ public final class GameEventParser {
 		return Optional.empty();
 	}
 
-	/** Entry of the vote menu queue with its announced start. */
-	public static Optional<MenuEntry> parseQueueEntry(String line, long now, ZoneId zone) {
+	/**
+	 * Queue of the open vote menu page. The page's world is the opposite of its switch button
+	 * ("Farmzone" button on the Aincraft page); empty unless both the button and the
+	 * "Warteschlange" item are present. An empty entry list means the queue is empty.
+	 */
+	public static Optional<VoteMenu> parseVoteMenu(List<MenuItem> items, long now, ZoneId zone) {
+		World world = null;
+		MenuItem queueItem = null;
+		for (MenuItem item : items) {
+			World button = World.byName(item.name());
+			if (button != null && item.lore().stream().anyMatch(l -> WORLD_SWITCH.matcher(l).find())) {
+				world = button == World.AINCRAFT ? World.FARMZONE : World.AINCRAFT;
+			} else if (QUEUE_ITEM_NAMES.stream().anyMatch(n -> n.equalsIgnoreCase(item.name().trim()))) {
+				queueItem = item;
+			}
+		}
+		if (world == null || queueItem == null) {
+			return Optional.empty();
+		}
+		List<MenuEntry> entries = new ArrayList<>();
+		for (String line : queueItem.lore()) {
+			parseQueueEntry(line, world, now, zone).ifPresent(entries::add);
+		}
+		return Optional.of(new VoteMenu(world, entries));
+	}
+
+	/** Entry of the vote menu queue with its announced start; {@code world} may be null. */
+	public static Optional<MenuEntry> parseQueueEntry(String line, World world, long now, ZoneId zone) {
 		if (line == null) {
 			return Optional.empty();
 		}
@@ -156,7 +188,7 @@ public final class GameEventParser {
 		if (!m.find()) {
 			return Optional.empty();
 		}
-		Type type = Type.byName(m.group(1), null);
+		Type type = Type.byName(m.group(1), world);
 		if (type == null) {
 			return Optional.empty();
 		}
@@ -189,5 +221,12 @@ public final class GameEventParser {
 	}
 
 	public record MenuEntry(Type type, int tier, long startsAt) {
+	}
+
+	/** Plain name and lore lines of one menu item. */
+	public record MenuItem(String name, List<String> lore) {
+	}
+
+	public record VoteMenu(World world, List<MenuEntry> entries) {
 	}
 }

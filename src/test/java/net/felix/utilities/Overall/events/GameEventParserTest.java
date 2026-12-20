@@ -70,6 +70,70 @@ class GameEventParserTest {
 	}
 
 	@Test
+	void voteMessageAndAnnouncementsCountAsOneEvent() {
+		// Real chat: vote and "wurde gewählt" arrive together, the start message an hour later.
+		GameEventSchedule s = new GameEventSchedule();
+		for (String line : List.of(
+				"[22:16] [Legend] LeBaasti hat 10 Stimme(n) für Münz-Event (T3, Aincrad) abgegeben. 10/10 Stimmen erreicht.",
+				"[22:16] [Legend] Münz-Event (T3) wurde gewählt und startet mit der nächsten Event-Phase in Aincrad!",
+				"[22:16] [Legend] LeBaasti hat 5 Stimme(n) für Glücks-Event (T2, Aincrad) abgegeben. 5/5 Stimmen erreicht.",
+				"[22:16] [Legend] Glücks-Event (T2) wurde gewählt und startet mit der nächsten Event-Phase in Aincrad!",
+				"[22:59] [Legend] Münz-Event (T3) wurde gewählt und startet mit der nächsten Event-Phase in Aincrad!")) {
+			GameEventParser.parseVoted(line).ifPresent(v -> s.onVoted(v.type(), v.tier(), at(22, 16)));
+		}
+		assertEquals(List.of(Type.COIN, Type.LUCK),
+				s.upcoming(World.AINCRAFT, at(22, 20), ZONE).stream().map(Upcoming::type).toList());
+		s.onStarted(GameEventParser.parseStart(
+				"[22:59] Aincraft Tier 3 Event! Münzen von Monstern um 100% erhöht (bis 00:00)", at(22, 59), ZONE).orElseThrow());
+		assertEquals(List.of(Type.LUCK),
+				s.upcoming(World.AINCRAFT, at(22, 59), ZONE).stream().map(Upcoming::type).toList());
+		assertEquals(Type.COIN, s.current(World.AINCRAFT, at(23, 30)).type());
+	}
+
+	@Test
+	void announcementJoinsTheEndOnce() {
+		GameEventSchedule s = new GameEventSchedule();
+		s.onVoted(Type.PORTAL, 2, at(20, 10));
+		s.onVoted(Type.COIN, 3, at(20, 30));
+		s.onVoted(Type.COIN, 3, at(20, 31));
+		assertEquals(List.of(Type.PORTAL, Type.COIN),
+				s.upcoming(World.AINCRAFT, at(20, 30), ZONE).stream().map(Upcoming::type).toList());
+	}
+
+	@Test
+	void voteMenuTakesWorldFromSwitchButtonAndQueueFromClock() {
+		List<String> sw = List.of("[Linksklick] Welt wechseln");
+		GameEventParser.VoteMenu aincraft = GameEventParser.parseVoteMenu(List.of(
+				new GameEventParser.MenuItem("Farmzone", sw),
+				new GameEventParser.MenuItem("Warteschlange", List.of(
+						"1. Münz-Event (T3) - ca. 23:00 Uhr", "2. Glücks-Event (T2) - ca. 00:00 Uhr"))), at(22, 20), ZONE).orElseThrow();
+		assertEquals(World.AINCRAFT, aincraft.world());
+		assertEquals(List.of(Type.COIN, Type.LUCK), aincraft.entries().stream().map(MenuEntry::type).toList());
+		assertEquals(at(23, 0), aincraft.entries().get(0).startsAt());
+
+		// "Kombo-Event" exists in both worlds: the page decides.
+		GameEventParser.VoteMenu farm = GameEventParser.parseVoteMenu(List.of(
+				new GameEventParser.MenuItem("Aincraft", sw),
+				new GameEventParser.MenuItem("Warteschlange", List.of("1. Kombo-Event (T1) - ca. 23:00 Uhr"))),
+				at(22, 20), ZONE).orElseThrow();
+		assertEquals(World.FARMZONE, farm.world());
+		assertEquals(Type.FARM_COMBO, farm.entries().get(0).type());
+
+		// Without the switch button it is some other menu.
+		assertTrue(GameEventParser.parseVoteMenu(List.of(new GameEventParser.MenuItem("Warteschlange",
+				List.of("1. Münz-Event (T3) - ca. 23:00 Uhr"))), at(22, 20), ZONE).isEmpty());
+
+		// An empty queue on the page clears what chat counted.
+		GameEventSchedule s = new GameEventSchedule();
+		s.onVoted(Type.COIN, 3, at(22, 0));
+		GameEventParser.VoteMenu empty = GameEventParser.parseVoteMenu(List.of(
+				new GameEventParser.MenuItem("Farmzone", sw), new GameEventParser.MenuItem("Warteschlange", List.of())),
+				at(22, 20), ZONE).orElseThrow();
+		s.onMenuQueue(empty.world(), empty.entries(), at(22, 20));
+		assertTrue(s.upcoming(World.AINCRAFT, at(22, 20), ZONE).isEmpty());
+	}
+
+	@Test
 	void sidebarLineEndsAtNextFullHourAndSplitsSharedLabelByWorld() {
 		Active coin = GameEventParser.parseSidebar("+50% Coin (Tier 2)", World.FARMZONE, at(14, 20), ZONE).orElseThrow();
 		assertEquals(Type.COIN, coin.type());
@@ -82,10 +146,10 @@ class GameEventParserTest {
 
 	@Test
 	void parsesVoteMenuQueueEntries() {
-		MenuEntry e = GameEventParser.parseQueueEntry("1. Münz-Event (T2) - ca. 14:00 Uhr", at(13, 10), ZONE).orElseThrow();
+		MenuEntry e = GameEventParser.parseQueueEntry("1. Münz-Event (T2) - ca. 14:00 Uhr", null, at(13, 10), ZONE).orElseThrow();
 		assertEquals(Type.COIN, e.type());
 		assertEquals(at(14, 0), e.startsAt());
-		MenuEntry en = GameEventParser.parseQueueEntry("2. Coin Event (T3) - approx. 3:00 PM", at(13, 10), ZONE).orElseThrow();
+		MenuEntry en = GameEventParser.parseQueueEntry("2. Coin Event (T3) - approx. 3:00 PM", null, at(13, 10), ZONE).orElseThrow();
 		assertEquals(at(15, 0), en.startsAt());
 	}
 
@@ -114,7 +178,7 @@ class GameEventParserTest {
 		assertEquals(Type.FARM_XP, s.current(World.FARMZONE, at(14, 30)).type());
 
 		s.onVoted(Type.XP, 1, at(14, 0));
-		s.onMenuQueue(List.of(new MenuEntry(Type.COIN, 3, at(16, 0))), at(14, 30));
+		s.onMenuQueue(World.AINCRAFT, List.of(new MenuEntry(Type.COIN, 3, at(16, 0))), at(14, 30));
 		List<Upcoming> up = s.upcoming(World.AINCRAFT, at(14, 30), ZONE);
 		assertEquals(1, up.size());
 		assertTrue(up.get(0).exact());

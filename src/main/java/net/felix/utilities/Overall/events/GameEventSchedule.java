@@ -58,16 +58,23 @@ public final class GameEventSchedule {
 		}
 	}
 
+	/**
+	 * "wurde gewählt und startet mit der nächsten Event-Phase": the event joins the end of the queue.
+	 * The announcement may repeat and the vote menu may already list the event, so an event that is
+	 * queued already is not added again.
+	 */
 	public void onVoted(Type type, int tier, long now) {
-		queues.get(type.world).add(new Queued(type, tier, now, 0L));
+		List<Queued> queue = queues.get(type.world);
+		for (Queued q : queue) {
+			if (q.type() == type && q.tier() == tier) {
+				return;
+			}
+		}
+		queue.add(new Queued(type, tier, now, 0L));
 	}
 
 	/** The vote menu shows the exact queue of one world; it replaces what we counted from chat. */
-	public void onMenuQueue(List<MenuEntry> entries, long now) {
-		if (entries.isEmpty()) {
-			return;
-		}
-		World world = entries.get(0).type().world;
+	public void onMenuQueue(World world, List<MenuEntry> entries, long now) {
 		List<Queued> queue = queues.get(world);
 		queue.clear();
 		for (MenuEntry e : entries) {

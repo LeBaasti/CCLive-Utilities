@@ -18,7 +18,7 @@ import net.felix.utilities.Other.server.ServerConnectionGate;
 import net.felix.utilities.Overall.events.GameEvent.Active;
 import net.felix.utilities.Overall.events.GameEvent.Upcoming;
 import net.felix.utilities.Overall.events.GameEvent.World;
-import net.felix.utilities.Overall.events.GameEventParser.MenuEntry;
+import net.felix.utilities.Overall.events.GameEventParser.MenuItem;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -117,29 +117,33 @@ public final class GameEventTracker {
 
 	/**
 	 * Any open menu: travel items ("[Aincraft]" with "Aktuelles Event (01:54):") give the running
-	 * event, lore lines like "1. Münz-Event (T2) - ca. 14:00 Uhr" the voted queue.
+	 * event; the vote menu's "Warteschlange" item ("1. Münz-Event (T2) - ca. 14:00 Uhr") the queue
+	 * of the page's world.
 	 */
 	private static synchronized void readMenus(Minecraft client) {
 		if (!(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		List<MenuEntry> entries = new ArrayList<>();
+		List<MenuItem> items = new ArrayList<>();
 		for (Slot slot : screen.getMenu().slots) {
 			ItemStack stack = slot.getItem();
-			var lore = stack.isEmpty() ? null : stack.get(DataComponents.LORE);
-			if (lore == null) {
+			if (stack.isEmpty()) {
 				continue;
 			}
+			var lore = stack.get(DataComponents.LORE);
 			List<String> lines = new ArrayList<>();
-			for (Component line : lore.lines()) {
-				lines.add(strip(line.getString()));
-				GameEventParser.parseQueueEntry(lines.get(lines.size() - 1), now, ZoneId.systemDefault()).ifPresent(entries::add);
+			if (lore != null) {
+				for (Component line : lore.lines()) {
+					lines.add(strip(line.getString()));
+				}
 			}
-			GameEventParser.parseMenuItem(strip(stack.getHoverName().getString()), lines, now)
-					.ifPresent(SCHEDULE::onObserved);
+			MenuItem item = new MenuItem(strip(stack.getHoverName().getString()), lines);
+			items.add(item);
+			GameEventParser.parseMenuItem(item.name(), item.lore(), now).ifPresent(SCHEDULE::onObserved);
 		}
-		SCHEDULE.onMenuQueue(entries, now);
+		GameEventParser.parseVoteMenu(items, now, ZoneId.systemDefault())
+				.ifPresent(menu -> SCHEDULE.onMenuQueue(menu.world(), menu.entries(), now));
 	}
 
 	private static String strip(String text) {

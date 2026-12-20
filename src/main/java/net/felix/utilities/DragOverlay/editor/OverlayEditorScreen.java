@@ -2443,6 +2443,9 @@ public class OverlayEditorScreen extends Screen {
             config.showClipboard = newValue;
         } else if (overlay instanceof BuildShareDraggableOverlay) {
             config.buildShareEnabled = !config.buildShareEnabled;
+        } else {
+            // Overlays outside this chain toggle their own config flag
+            overlay.setConfigEnabled(!overlay.isConfigEnabled());
         }
         if (overlay.dockId() != null && !overlay.dockId().isBlank() && !overlay.isConfigEnabled()) {
             OverlayDockStore.removeLinksInvolving(overlay.dockId());
